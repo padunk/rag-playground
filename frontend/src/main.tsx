@@ -8,7 +8,7 @@ import {
   RouterProvider,
   Outlet,
 } from '@tanstack/react-router'
-import { HelloPage } from './routes/hello'
+import { HomePage } from './routes/home'
 import './styles.css'
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> })
@@ -16,7 +16,7 @@ const rootRoute = createRootRoute({ component: () => <Outlet /> })
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: HelloPage,
+  component: HomePage,
 })
 
 const routeTree = rootRoute.addChildren([indexRoute])

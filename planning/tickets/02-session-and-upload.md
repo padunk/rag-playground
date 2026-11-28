@@ -4,11 +4,11 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Anonymous session: UUID session cookie issued on first visit, mapping to an isolated file sandbox directory; no accounts (D7).
-- [ ] Upload endpoint enforcing caps: PDF/TXT/MD only, ≤5 MB per file, ≤10 files per session; over-cap uploads rejected with an actionable error (D16).
-- [ ] Text extraction for each format (PDF via pypdf/pymupdf; plain read for TXT/MD) (D16).
-- [ ] One session's files are never visible to another session (per-user isolation, D1/D7).
-- [ ] Upload UI: file picker, per-file status, surfaced cap/validation errors; uploaded-file list reflects session state via TanStack Query.
-- [ ] pytest covers cap enforcement (format, size, count) and extraction; Vitest/RTL covers the upload UI states.
+- [x] Anonymous session: UUID session cookie issued on first visit, mapping to an isolated file sandbox directory; no accounts (D7).
+- [x] Upload endpoint enforcing caps: PDF/TXT/MD only, ≤5 MB per file, ≤10 files per session; over-cap uploads rejected with an actionable error (D16).
+- [x] Text extraction for each format (PDF via pypdf; plain read for TXT/MD) (D16).
+- [x] One session's files are never visible to another session (per-user isolation, D1/D7).
+- [x] Upload UI: file picker, per-file status, surfaced cap/validation errors; uploaded-file list reflects session state via TanStack Query.
+- [x] pytest covers cap enforcement (format, size, count) and extraction; Vitest/RTL covers the upload UI states.
