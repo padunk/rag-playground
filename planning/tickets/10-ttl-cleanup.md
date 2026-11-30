@@ -4,10 +4,10 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] TTL policy on sessions (e.g. 24h / on idle), tracked per session (D7).
-- [ ] Background garbage collection that deletes an expired session's sandbox file directory and its per-session Chroma collection (D7).
-- [ ] Cleanup is isolated: only the expired session's data is removed; other sessions are untouched (D1/D7).
-- [ ] Cleanup is safe to run repeatedly and does not disrupt active sessions.
-- [ ] pytest covers an expired session being collected (files + collection gone) and a live session being preserved.
+- [x] TTL policy on sessions (e.g. 24h / on idle), tracked per session (D7).
+- [x] Background garbage collection that deletes an expired session's sandbox file directory and its per-session Chroma collection (D7).
+- [x] Cleanup is isolated: only the expired session's data is removed; other sessions are untouched (D1/D7).
+- [x] Cleanup is safe to run repeatedly and does not disrupt active sessions.
+- [x] pytest covers an expired session being collected (files + collection gone) and a live session being preserved.

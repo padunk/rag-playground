@@ -1,3 +1,8 @@
+import asyncio
+import contextlib
+import os
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -5,13 +10,33 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.cleanup import sweep_forever
+from app.config import data_root
 from app.errors import UploadError
+from app.session import ttl_seconds
 from app.tracing import setup_tracing
 from app.routes_ask import router as ask_router
 from app.routes_score import router as score_router
 from app.routes_files import index_router, retrieve_router, router as files_router, runs_router
 
-app = FastAPI(title="RAG Playground API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Background idle-TTL sweep (D7). SESSION_SWEEP_MINUTES=0 disables it."""
+    try:
+        minutes = float(os.environ.get("SESSION_SWEEP_MINUTES", "15"))
+    except ValueError:
+        minutes = 15.0
+    task = asyncio.create_task(sweep_forever(data_root(), ttl_seconds(), minutes * 60)) if minutes > 0 else None
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(title="RAG Playground API", version="0.1.0", lifespan=lifespan)
 setup_tracing()  # no-op unless PHOENIX_COLLECTOR_ENDPOINT is set; never raises
 
 app.add_middleware(

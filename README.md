@@ -68,6 +68,13 @@ Tracing is best-effort: it is on only when `PHOENIX_COLLECTOR_ENDPOINT` is set (
 is down queries are still served (exports fail quietly in the background). For local dev without Docker, run
 `phoenix serve` and export `PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006` before starting the backend.
 
+## Session lifetime (TTL)
+
+Sessions are anonymous and ephemeral. Each request refreshes a session's activity marker and its cookie, and a
+background sweep (on startup, then every `SESSION_SWEEP_MINUTES`, default 15) deletes sessions idle for longer than
+`SESSION_TTL_HOURS` (default 24): their uploaded files, runs and Chroma collection. Other sessions are untouched.
+Orphans (a collection with no session directory) are removed too. Set `SESSION_SWEEP_MINUTES=0` to disable the sweep.
+
 ## Tests
 
 ```
