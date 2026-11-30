@@ -281,27 +281,6 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** HitOut */
-        HitOut: {
-            /** Chunk Id */
-            chunk_id: string;
-            /** File Id */
-            file_id: string;
-            /** File Name */
-            file_name: string;
-            /** Chunk Index */
-            chunk_index: number;
-            /** Start */
-            start: number;
-            /** End */
-            end: number;
-            /** Text */
-            text: string;
-            /** Score */
-            score: number;
-            /** Matched Queries */
-            matched_queries: number[];
-        };
         /** IndexConfig */
         IndexConfig: {
             chunking: components["schemas"]["ChunkingConfig"];
@@ -374,7 +353,7 @@ export interface components {
             /** Translator */
             translator: string;
             /** Hits */
-            hits: components["schemas"]["HitOut"][];
+            hits: components["schemas"]["RunHit"][];
         };
         /** RetrieveParams */
         RetrieveParams: {

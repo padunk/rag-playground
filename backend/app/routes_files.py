@@ -11,18 +11,8 @@ from app.errors import UploadError
 from app.embeddings import Embedder, get_embedder
 from app.extract import extract_text
 from app.index import SessionIndex, get_store
-from app.retrieval import Trace, retrieve
-from app.runs import (
-    ChunkingConfig,
-    IndexConfig,
-    LlmConfig,
-    Run,
-    RunConfig,
-    RunError,
-    RunStore,
-    RunSummary,
-    RunTrace,
-)
+from app.retrieval import retrieve
+from app.runs import ChunkingConfig, IndexConfig, Run, RunHit, RunStore, RunSummary, record_run
 from app.session import session_id
 from app.storage import FileRecord, SessionStore
 from app.uploads import MAX_BYTES, check_size, check_type, display_name
@@ -243,25 +233,13 @@ class RetrieveParams(BaseModel):
         return self
 
 
-class HitOut(BaseModel):
-    chunk_id: str
-    file_id: str
-    file_name: str
-    chunk_index: int
-    start: int
-    end: int
-    text: str
-    score: float
-    matched_queries: list[int]
-
-
 class RetrievalTrace(BaseModel):
     run_id: str | None = None
     queries: list[str]
     k: int
     multi_query: bool
     translator: str
-    hits: list[HitOut]
+    hits: list[RunHit]
 
 
 retrieve_router = APIRouter(prefix="/api/retrieve", tags=["retrieve"])
@@ -280,7 +258,16 @@ async def retrieve_chunks(
     # Bookkeeping must not fail a retrieval that already succeeded (mirrors /api/ask).
     try:
         run_id: str | None = (
-            await run_in_threadpool(record_run, runs, params, trace, answer=None, status="retrieved")
+            await run_in_threadpool(
+                record_run,
+                runs,
+                trace,
+                query=params.query,
+                k=params.k,
+                multi_query=params.multi_query,
+                answer=None,
+                status="retrieved",
+            )
         ).id
     except Exception:
         logging.getLogger(__name__).exception("Failed to record run")
@@ -291,33 +278,8 @@ async def retrieve_chunks(
         k=trace.k,
         multi_query=trace.multi_query,
         translator=trace.translator,
-        hits=[HitOut(**vars(h)) for h in trace.hits],
+        hits=[RunHit(**vars(h)) for h in trace.hits],
     )
-
-
-def record_run(
-    runs: RunStore,
-    params: "RetrieveParams",
-    trace: Trace,
-    *,
-    answer: str | None,
-    status: str,
-    error: RunError | None = None,
-    llm: LlmConfig | None = None,
-) -> Run:
-    """Freeze this query's config + trace (+ answer) into an immutable Run."""
-    config = RunConfig(
-        query=params.query,
-        k=params.k,
-        multi_query=params.multi_query,
-        translator=trace.translator,
-        index=runs.load_index_config(),
-        llm=llm,
-    )
-    run_trace = RunTrace.model_validate(
-        {"queries": trace.queries, "hits": [vars(h) for h in trace.hits]}
-    )
-    return runs.add(config=config, trace=run_trace, answer=answer, status=status, error=error)
 
 
 runs_router = APIRouter(prefix="/api/runs", tags=["runs"])

@@ -64,6 +64,9 @@ Each `/api/ask` produces one trace named `rag.query` with child spans `query.tra
 To find a query's trace, open the project's Traces tab and match the `input.value` (the query) or the timestamp;
 the span attributes carry `rag.k`, `rag.multi_query`, `llm.provider`, `llm.model`. The API key is never recorded.
 
+Phoenix is pinned to a specific image version and runs with auth disabled (it is bound to localhost; enable
+`PHOENIX_ENABLE_AUTH` and configure it yourself before exposing it). Phoenix stores user queries in its volume.
+
 Tracing is best-effort: it is on only when `PHOENIX_COLLECTOR_ENDPOINT` is set (compose sets it), and if Phoenix
 is down queries are still served (exports fail quietly in the background). For local dev without Docker, run
 `phoenix serve` and export `PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006` before starting the backend.

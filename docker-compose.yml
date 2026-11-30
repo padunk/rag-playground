@@ -10,12 +10,15 @@ services:
     volumes:
       - sessions:/app/data
   phoenix:
-    image: arizephoenix/phoenix:latest  # TODO pin a verified version
+    image: arizephoenix/phoenix:version-22.1.0  # pinned; bump deliberately
     # UI + OTLP/HTTP collector. Bound to localhost: traces contain user queries, so don't expose it publicly.
     ports:
       - "127.0.0.1:6006:6006"
     environment:
       PHOENIX_WORKING_DIR: /data
+      # Newer Phoenix images require auth by default, which would reject the backend's unauthenticated
+      # OTLP export (401). The port is bound to localhost only; turn auth on yourself if you expose it.
+      PHOENIX_ENABLE_AUTH: "false"
     volumes:
       - phoenix:/data
   web:

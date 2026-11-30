@@ -17,6 +17,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.retrieval import Trace
+
 MAX_RUNS = 100  # per session; oldest evicted (ticket 10 adds TTL cleanup on top)
 _ID_RE = re.compile(r"^\d{19,20}-[0-9a-f]{8}$")
 _lock = threading.Lock()
@@ -232,3 +234,28 @@ class RunStore:
             if run is not None:
                 out.append(summarize(run))
         return out
+
+
+def record_run(
+    runs: RunStore,
+    trace: Trace,
+    *,
+    query: str,
+    k: int,
+    multi_query: bool,
+    answer: str | None,
+    status: str,
+    error: RunError | None = None,
+    llm: LlmConfig | None = None,
+) -> Run:
+    """Freeze this query's config + trace (+ answer) into an immutable Run."""
+    config = RunConfig(
+        query=query,
+        k=k,
+        multi_query=multi_query,
+        translator=trace.translator,
+        index=runs.load_index_config(),
+        llm=llm,
+    )
+    run_trace = RunTrace.model_validate({"queries": trace.queries, "hits": [vars(h) for h in trace.hits]})
+    return runs.add(config=config, trace=run_trace, answer=answer, status=status, error=error)

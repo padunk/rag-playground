@@ -28,9 +28,9 @@ from app.llm import (
     validate_base_url,
 )
 from app.retrieval import retrieve
-from app.routes_files import RetrieveParams, index_for, record_run, runs_for
+from app.routes_files import RetrieveParams, index_for, runs_for
 from app.tracing import fail, set_attrs, start_root, tracer
-from app.runs import LlmConfig, Run, RunError, RunStore
+from app.runs import LlmConfig, Run, RunError, RunStore, record_run
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,9 @@ async def ask(
         saved: list[Run] = []  # filled from the worker thread, so a cancelled await can't hide a finished save
 
         def save(**kw) -> Run:
-            run = record_run(runs, params, trace, llm=llm_cfg, **kw)
+            run = record_run(
+                runs, trace, query=params.query, k=params.k, multi_query=params.multi_query, llm=llm_cfg, **kw
+            )
             saved.append(run)
             return run
 

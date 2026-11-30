@@ -13,6 +13,10 @@ CLAIMS = ["The Saturn V rocket carried Apollo to the Moon"]
 QUESTIONS = ["Which rocket carried Apollo to the Moon?", "What launched Apollo?", "Which vehicle went to the Moon?"]
 
 
+class UnknownJudgePrompt(Exception):
+    """The backend's scoring prompts changed; update the markers below (see backend/tests/test_fake_llm_contract.py)."""
+
+
 def judge_reply(user: str) -> str:
     if "factual claims" in user:
         return json.dumps(CLAIMS)
@@ -23,7 +27,9 @@ def judge_reply(user: str) -> str:
     if "numbered passages" in user:
         n = len(re.findall(r"^\[\d+\] ", user, re.MULTILINE))
         return json.dumps([i == 0 for i in range(n)])  # only the top passage counts as relevant
-    return json.dumps(QUESTIONS)
+    if "different questions" in user:
+        return json.dumps(QUESTIONS)
+    raise UnknownJudgePrompt(user[:120])
 
 
 def pieces(text: str) -> list[str]:
@@ -62,7 +68,10 @@ class Handler(BaseHTTPRequestHandler):
         messages = body.get("messages", [])
         system = next((m["content"] for m in messages if m["role"] == "system"), "")
         user = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
-        text = judge_reply(user) if "evaluation judge" in system else ANSWER
+        try:
+            text = judge_reply(user) if "evaluation judge" in system else ANSWER
+        except UnknownJudgePrompt as e:
+            return self._json(500, {"error": {"message": f"fake-llm does not recognise this judge prompt: {e}"}})
 
         if not body.get("stream"):
             return self._json(200, {"choices": [{"message": {"role": "assistant", "content": text}}]})
