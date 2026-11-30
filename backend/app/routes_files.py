@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.chunking import DEFAULT_SEPARATORS, SPLITTERS, build_splitter
 from app.errors import UploadError
+from app.embeddings import Embedder, get_embedder
 from app.extract import extract_text
+from app.index import SessionIndex
 from app.session import session_id
 from app.storage import FileRecord, SessionStore
 from app.uploads import MAX_BYTES, check_size, check_type, display_name
@@ -27,6 +29,8 @@ MAX_CHUNK_SIZE = 20_000
 MAX_SEPARATORS = 20
 MAX_SEPARATOR_LEN = 32
 MAX_PREVIEW_CHUNKS = 100_000
+# Embedding runs on CPU and holds every vector in memory, so indexing is capped far below preview.
+MAX_INDEX_CHUNKS = 20_000
 
 
 class ChunkParams(BaseModel):
@@ -129,3 +133,61 @@ async def preview_chunks(
         avg_size=round(sum(sizes) / len(sizes), 1) if sizes else 0.0,
         chunks=[ChunkOut(index=c.index, start=c.start, end=c.end, size=c.end - c.start) for c in chunks],
     )
+
+
+class IndexOut(BaseModel):
+    vector_count: int
+    file_count: int
+    model: str
+
+
+index_router = APIRouter(prefix="/api/index", tags=["index"])
+
+
+def index_for(root: Path = Depends(data_root), sid: str = Depends(session_id)) -> SessionIndex:
+    return SessionIndex(root, sid)
+
+
+@index_router.get("", response_model=IndexOut)
+async def index_status(
+    idx: SessionIndex = Depends(index_for),
+    embedder: Embedder = Depends(get_embedder),
+    store: SessionStore = Depends(store_for),
+) -> IndexOut:
+    return IndexOut(
+        vector_count=await run_in_threadpool(idx.count),
+        file_count=len(await run_in_threadpool(store.list)),
+        model=embedder.name,
+    )
+
+
+@index_router.post("", response_model=IndexOut)
+async def build_index(
+    params: ChunkParams,
+    idx: SessionIndex = Depends(index_for),
+    embedder: Embedder = Depends(get_embedder),
+    store: SessionStore = Depends(store_for),
+) -> IndexOut:
+    files = await run_in_threadpool(store.list)
+    docs = []
+    estimated = 0.0
+    for f in files:
+        text = await run_in_threadpool(store.read_text, f.id)
+        if text is None:
+            continue
+        estimated += len(text) / params.chunk_size
+        if estimated > MAX_INDEX_CHUNKS:
+            raise UploadError(
+                422,
+                "too_many_chunks",
+                "Chunk size would produce too many chunks to embed. Increase the chunk size.",
+            )
+        docs.append((f.id, f.name, text))
+    splitter = build_splitter(
+        params.splitter,
+        chunk_size=params.chunk_size,
+        overlap=params.overlap,
+        separators=params.separators,
+    )
+    count = await run_in_threadpool(idx.rebuild, docs, splitter, embedder)
+    return IndexOut(vector_count=count, file_count=len(docs), model=embedder.name)

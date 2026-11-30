@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { listFiles, previewChunks } from '../api/client'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { buildIndex, getIndex, listFiles, previewChunks } from '../api/client'
 import {
   DEFAULT_SEPARATORS_TEXT,
   buildSegments,
@@ -49,6 +49,14 @@ export function ChunkPreviewPanel() {
   const knobError = validateKnobs(params.chunk_size, params.overlap)
   const liveError = validateKnobs(chunkSize, overlap)
 
+  const queryClient = useQueryClient()
+  const indexStatus = useQuery({ queryKey: ['index'], queryFn: getIndex })
+  const indexMutation = useMutation({
+    mutationFn: () => buildIndex(live),
+    onSuccess: (result) => queryClient.setQueryData(['index'], result),
+  })
+  const indexed = indexMutation.data ?? indexStatus.data
+
   const preview = useQuery({
     queryKey: ['chunk-preview', fileId, params],
     queryFn: () => previewChunks(fileId, params),
@@ -71,7 +79,7 @@ export function ChunkPreviewPanel() {
     <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold">Chunk preview</h2>
       <p className="mt-1 text-sm text-slate-500">
-        Tune the splitter and see exactly where each chunk starts and ends. Nothing is embedded yet.
+        Tune the splitter and see exactly where each chunk starts and ends. Embedding happens only when you press Embed & index.
       </p>
 
       <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
@@ -129,6 +137,32 @@ export function ChunkPreviewPanel() {
           />
         </label>
       </div>
+
+      <div className="mt-4 flex items-center gap-3 text-sm">
+        <button
+          type="button"
+          onClick={() => indexMutation.mutate()}
+          disabled={liveError !== null || indexMutation.isPending}
+          className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white disabled:opacity-50"
+        >
+          {indexMutation.isPending ? 'Embedding…' : 'Embed & index'}
+        </button>
+        {indexMutation.isPending && (
+          <span role="status" className="text-slate-500">
+            Embedding all chunks locally on CPU. The first run downloads the model, so it can take a minute.
+          </span>
+        )}
+        {!indexMutation.isPending && indexed && (indexed.vector_count > 0 || indexMutation.isSuccess) && (
+          <span data-testid="index-count" className="text-emerald-700">
+            {indexed.vector_count} vectors indexed ({indexed.model})
+          </span>
+        )}
+      </div>
+      {indexMutation.isError && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {errorMessage(indexMutation.error)}
+        </p>
+      )}
 
       {liveError && (
         <p role="alert" className="mt-3 text-sm text-red-600">

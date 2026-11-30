@@ -15,6 +15,8 @@ export type ChunkParams =
 export type ChunkPreview =
   paths['/api/files/{file_id}/chunks/preview']['post']['responses']['200']['content']['application/json']
 
+export type IndexResult = paths['/api/index']['get']['responses']['200']['content']['application/json']
+
 export class ApiError extends Error {
   readonly _tag = 'ApiError'
 }
@@ -87,6 +89,23 @@ const postChunkPreview = (
     catch: (e) => new ApiError(e instanceof Error ? e.message : String(e)),
   })
 
+const postIndex = (params: ChunkParams): Effect.Effect<IndexResult, ApiError> =>
+  Effect.tryPromise({
+    try: async () => {
+      const res = await fetch(`${API_BASE}/api/index`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      })
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { message?: string } | null
+        throw new Error(err?.message ?? `Indexing failed (HTTP ${res.status})`)
+      }
+      return (await res.json()) as IndexResult
+    },
+    catch: (e) => new ApiError(e instanceof Error ? e.message : String(e)),
+  })
+
 const runOrThrow = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromise(Effect.either(effect)).then((result) => {
     if (Either.isLeft(result)) throw result.left
@@ -104,3 +123,8 @@ export const uploadFile = (file: File): Promise<FileRecord> =>
 
 export const previewChunks = (fileId: string, params: ChunkParams): Promise<ChunkPreview> =>
   runOrThrow(postChunkPreview(fileId, params))
+
+export const getIndex = (): Promise<IndexResult> => runOrThrow(getJson<IndexResult>('/api/index'))
+
+export const buildIndex = (params: ChunkParams): Promise<IndexResult> =>
+  runOrThrow(postIndex(params))

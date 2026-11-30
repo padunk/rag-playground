@@ -4,11 +4,11 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Local embedding model as the default (fastembed / bge-small), running on CPU with no embedding key required (D4).
-- [ ] Per-session Chroma collection namespace, isolated from other sessions (D7); indexing the session's chunks into that collection.
-- [ ] Embedder exposed behind a clean interface so provider embeddings / local-vs-hosted A/B can slot in later (D2, D4).
-- [ ] UI action to embed+index the current chunks, reporting progress and the resulting indexed vector count.
-- [ ] Re-indexing after a chunking change replaces, not duplicates, the session's vectors.
-- [ ] pytest covers embedding a known set of chunks and asserting collection contents/counts against real Chroma.
+- [x] Local embedding model as the default (fastembed / bge-small), running on CPU with no embedding key required (D4).
+- [x] Per-session Chroma collection namespace, isolated from other sessions (D7); indexing the session's chunks into that collection.
+- [x] Embedder exposed behind a clean interface so provider embeddings / local-vs-hosted A/B can slot in later (D2, D4).
+- [x] UI action to embed+index the current chunks, reporting progress and the resulting indexed vector count.
+- [x] Re-indexing after a chunking change replaces, not duplicates, the session's vectors.
+- [x] pytest covers embedding a known set of chunks and asserting collection contents/counts against real Chroma.

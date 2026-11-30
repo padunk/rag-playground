@@ -8,6 +8,8 @@ dependencies = [
     "pydantic>=2.9",
     "pypdf>=7.2.0",
     "python-multipart>=0.0.34",
+    "chromadb>=1.5.9",
+    "fastembed>=0.9.1",
 ]
 
 [dependency-groups]

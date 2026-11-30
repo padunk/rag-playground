@@ -4,15 +4,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ChunkPreviewPanel } from '../chunk-preview'
 import { buildSegments, parseSeparators, validateKnobs } from '../chunk-utils'
-import { listFiles, previewChunks } from '../../api/client'
+import { buildIndex, getIndex, listFiles, previewChunks } from '../../api/client'
 
 vi.mock('../../api/client', () => ({
   listFiles: vi.fn(),
   previewChunks: vi.fn(),
+  getIndex: vi.fn(),
+  buildIndex: vi.fn(),
 }))
 
 const listMock = vi.mocked(listFiles)
 const previewMock = vi.mocked(previewChunks)
+const getIndexMock = vi.mocked(getIndex)
+const buildIndexMock = vi.mocked(buildIndex)
 
 const TEXT = 'aaaa bbbb cccc dddd'
 
@@ -44,6 +48,9 @@ function renderPanel(ui: ReactElement) {
 beforeEach(() => {
   listMock.mockReset()
   previewMock.mockReset()
+  getIndexMock.mockReset()
+  buildIndexMock.mockReset()
+  getIndexMock.mockResolvedValue({ vector_count: 0, file_count: 1, model: 'bge' })
   listMock.mockResolvedValue([{ id: 'f1', name: 'doc.txt', ext: 'txt', size: 19, chars: 19 }])
   previewMock.mockImplementation(fakePreview as never)
 })
@@ -120,5 +127,25 @@ describe('chunk utils', () => {
       { start: 8, end: 10, chunks: [0, 1] },
       { start: 10, end: 20, chunks: [1] },
     ])
+  })
+})
+
+describe('embed and index', () => {
+  it('indexes with current knobs and shows the vector count', async () => {
+    buildIndexMock.mockResolvedValue({ vector_count: 7, file_count: 1, model: 'bge' })
+    renderPanel(<ChunkPreviewPanel />)
+    const btn = await screen.findByRole('button', { name: 'Embed & index' })
+    fireEvent.click(btn)
+    expect(await screen.findByTestId('index-count')).toHaveTextContent('7 vectors indexed')
+    expect(buildIndexMock).toHaveBeenCalledWith(
+      expect.objectContaining({ chunk_size: 1000, overlap: 200 }),
+    )
+  })
+
+  it('shows an error when indexing fails', async () => {
+    buildIndexMock.mockRejectedValue(new Error('boom'))
+    renderPanel(<ChunkPreviewPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Embed & index' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom')
   })
 })
