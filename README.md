@@ -54,6 +54,20 @@ bun run gen:api
 
 This reads FastAPI's OpenAPI schema and regenerates `src/api/schema.d.ts`.
 
+## Tracing (Phoenix)
+
+`docker compose up` also starts [Phoenix](https://github.com/Arize-ai/phoenix). Open **http://localhost:6006**
+(bound to localhost only: traces contain user queries) and pick the `rag-playground` project.
+
+Each `/api/ask` produces one trace named `rag.query` with child spans `query.translate`, `retrieval`
+(embed/search timings, raw hit count) and `generation` (provider, model, time to first token, answer length).
+To find a query's trace, open the project's Traces tab and match the `input.value` (the query) or the timestamp;
+the span attributes carry `rag.k`, `rag.multi_query`, `llm.provider`, `llm.model`. The API key is never recorded.
+
+Tracing is best-effort: it is on only when `PHOENIX_COLLECTOR_ENDPOINT` is set (compose sets it), and if Phoenix
+is down queries are still served (exports fail quietly in the background). For local dev without Docker, run
+`phoenix serve` and export `PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6006` before starting the backend.
+
 ## Tests
 
 ```

@@ -1,5 +1,7 @@
 import json
+import time
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import asdict
 import logging
 from typing import Literal
@@ -26,6 +28,7 @@ from app.llm import (
 )
 from app.retrieval import retrieve
 from app.routes_files import RetrieveParams, index_for, record_run, runs_for
+from app.tracing import fail, set_attrs, start_root, tracer
 from app.runs import LlmConfig, RunError, RunStore
 
 logger = logging.getLogger(__name__)
@@ -89,12 +92,32 @@ async def ask(
     )
 
     async def events() -> AsyncIterator[str]:
+        root, root_ctx = start_root(
+            "rag.query",
+            **{
+                "rag.k": params.k,
+                "rag.multi_query": params.multi_query,
+                "llm.provider": params.provider,
+                "llm.model": params.model,
+                "input.value": params.query,
+            },
+        )
+        try:
+            # aclosing: on client disconnect, close the inner generator now so its spans end before the root.
+            async with aclosing(_events(root, root_ctx)) as inner:
+                async for chunk in inner:
+                    yield chunk
+        finally:
+            root.end()
+
+    async def _events(root, root_ctx) -> AsyncIterator[str]:
         # Phase 1: retrieval trace.
         try:
             trace = await run_in_threadpool(
-                retrieve, idx, embedder, params.query, k=params.k, multi_query=params.multi_query
+                retrieve, idx, embedder, params.query, k=params.k, multi_query=params.multi_query, parent=root_ctx
             )
         except Exception:
+            fail(root, "retrieval_failed")
             yield _sse("error", {"code": "retrieval_failed", "message": "Retrieval failed unexpectedly."})
             return
         yield _sse("trace", {**asdict(trace), "hits": [asdict(h) for h in trace.hits]})
@@ -109,18 +132,36 @@ async def ask(
             yield _sse("error", error.model_dump())
         else:
             # Phase 2: generation.
+            gen = tracer().start_span(
+                "generation",
+                context=root_ctx,
+                attributes={"llm.provider": params.provider, "llm.model": params.model},
+            )
             try:
+                t0 = time.perf_counter()
+                first = True
                 async for text in provider.stream(SYSTEM_PROMPT, build_context_prompt(params.query, trace.hits)):
+                    if first:
+                        first = False
+                        set_attrs(gen, **{"rag.first_token_ms": round((time.perf_counter() - t0) * 1000, 2)})
                     answer.append(text)
                     yield _sse("token", {"text": text})
+                set_attrs(gen, **{"rag.answer_chars": sum(map(len, answer))})
                 yield _sse("done", {})
             except LLMError as e:
                 error = RunError(code=e.code, message=redact(e.message, secret))
+                fail(gen, e.code)  # code only: never record exception text (may carry request details)
                 yield _sse("error", error.model_dump())
             except Exception:
                 # Deliberately generic: unexpected exception text could carry request details.
                 error = RunError(code="internal", message="Generation failed unexpectedly.")
+                fail(gen, "internal")
                 yield _sse("error", error.model_dump())
+            finally:
+                gen.end()  # also runs if the client disconnects mid-stream
+
+        if error:
+            fail(root, error.code)
 
         # Freeze the run (never includes the key: LlmConfig has no key field).
         try:

@@ -5,8 +5,19 @@ services:
       - "8000"
     environment:
       DATA_DIR: /app/data
+      # Best-effort tracing: if phoenix is down, queries are still served.
+      PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006
     volumes:
       - sessions:/app/data
+  phoenix:
+    image: arizephoenix/phoenix:latest  # TODO pin a verified version
+    # UI + OTLP/HTTP collector. Bound to localhost: traces contain user queries, so don't expose it publicly.
+    ports:
+      - "127.0.0.1:6006:6006"
+    environment:
+      PHOENIX_WORKING_DIR: /data
+    volumes:
+      - phoenix:/data
   web:
     build: ./frontend
     ports:
@@ -16,3 +27,4 @@ services:
 
 volumes:
   sessions:
+  phoenix:

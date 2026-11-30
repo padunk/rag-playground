@@ -4,10 +4,10 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Phoenix wired as a Compose service (self-hosted, OSS) alongside the backend (D5, D18).
-- [ ] The thin RAG core emits OpenTelemetry spans for each stage of a query — query translation, retrieval, generation — so a single query shows as a stage-by-stage trace (D5).
-- [ ] Spans carry enough attributes (knob values, k, model, timings) to make a trace diagnostically useful.
-- [ ] Documented how to reach the Phoenix UI from the running stack and find a given query's trace.
-- [ ] Tracing is non-fatal: if Phoenix is down, the pipeline still serves queries.
+- [x] Phoenix wired as a Compose service (self-hosted, OSS) alongside the backend (D5, D18).
+- [x] The thin RAG core emits OpenTelemetry spans for each stage of a query — query translation, retrieval, generation — so a single query shows as a stage-by-stage trace (D5).
+- [x] Spans carry enough attributes (knob values, k, model, timings) to make a trace diagnostically useful.
+- [x] Documented how to reach the Phoenix UI from the running stack and find a given query's trace.
+- [x] Tracing is non-fatal: if Phoenix is down, the pipeline still serves queries.

@@ -6,10 +6,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.errors import UploadError
+from app.tracing import setup_tracing
 from app.routes_ask import router as ask_router
 from app.routes_files import index_router, retrieve_router, router as files_router, runs_router
 
 app = FastAPI(title="RAG Playground API", version="0.1.0")
+setup_tracing()  # no-op unless PHOENIX_COLLECTOR_ENDPOINT is set; never raises
 
 app.add_middleware(
     CORSMiddleware,
