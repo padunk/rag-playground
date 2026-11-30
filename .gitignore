@@ -13,3 +13,4 @@ __pycache__/
 .DS_Store
 data/
 backend/.model-cache/
+frontend/tsconfig.tsbuildinfo

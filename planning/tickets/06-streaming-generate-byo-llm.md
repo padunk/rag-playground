@@ -4,11 +4,11 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Second phase of the response: generated answer streams token-by-token over SSE after the retrieval trace (D14), parsed on the client via Effect `Schema` + `Stream` (D19, D20).
-- [ ] BYO LLM providers: one OpenAI-compatible adapter (base-URL + key, covering OpenAI / OpenRouter / Ollama / LM Studio / vLLM) plus native Anthropic, behind a shared interface (D9).
-- [ ] Client-only key custody: key stored in the browser, sent per-request over HTTPS, held in backend memory only, never written to disk or logs; UI states plainly the key transits the server in memory to reach the provider (D6).
-- [ ] UI for provider selection + key entry, and the streamed answer rendering below the retrieval trace.
-- [ ] Clear error surfacing for a bad/missing key or provider failure, without leaking the key into logs.
-- [ ] pytest covers the adapters (OpenAI-compatible + Anthropic) and the two-phase endpoint via `TestClient` using a stubbed completion; Vitest/RTL covers the streaming hook/UI.
+- [x] Second phase of the response: generated answer streams token-by-token over SSE after the retrieval trace (D14), parsed on the client via Effect `Schema` + `Stream` (D19, D20).
+- [x] BYO LLM providers: one OpenAI-compatible adapter (base-URL + key, covering OpenAI / OpenRouter / Ollama / LM Studio / vLLM) plus native Anthropic, behind a shared interface (D9).
+- [x] Client-only key custody: key stored in the browser, sent per-request over HTTPS, held in backend memory only, never written to disk or logs; UI states plainly the key transits the server in memory to reach the provider (D6).
+- [x] UI for provider selection + key entry, and the streamed answer rendering below the retrieval trace.
+- [x] Clear error surfacing for a bad/missing key or provider failure, without leaking the key into logs.
+- [x] pytest covers the adapters (OpenAI-compatible + Anthropic) and the two-phase endpoint via `TestClient` using a stubbed completion; Vitest/RTL covers the streaming hook/UI.

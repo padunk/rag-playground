@@ -1,9 +1,12 @@
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.errors import UploadError
+from app.routes_ask import router as ask_router
 from app.routes_files import index_router, retrieve_router, router as files_router
 
 app = FastAPI(title="RAG Playground API", version="0.1.0")
@@ -18,11 +21,20 @@ app.add_middleware(
 app.include_router(files_router)
 app.include_router(index_router)
 app.include_router(retrieve_router)
+app.include_router(ask_router)
 
 
 @app.exception_handler(UploadError)
 async def upload_error(_: Request, exc: UploadError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content={"code": exc.code, "message": exc.message})
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # FastAPI's default body echoes each error's `input`, which would reflect a BYO API key back
+    # (and into any proxy log). Drop input/ctx.
+    errors = [{k: v for k, v in e.items() if k not in ("input", "ctx", "url")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
 class Health(BaseModel):

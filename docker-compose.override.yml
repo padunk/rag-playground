@@ -1,0 +1,7 @@
+# Auto-loaded by `docker compose up` for local use only. A hosted deploy should run
+# `docker compose -f docker-compose.yml up` so the SSRF guard on LLM base URLs stays on.
+services:
+  backend:
+    environment:
+      # Lets the OpenAI-compatible adapter reach Ollama / LM Studio (e.g. host.docker.internal).
+      ALLOW_PRIVATE_LLM_HOSTS: "1"
