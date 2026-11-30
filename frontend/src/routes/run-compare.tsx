@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query'
 import { getRun, type Run } from '../api/client'
 import { diffConfig, hitOverlap } from './run-diff'
-import { ScoreBadges } from './score-run'
+import { ScoreBadges, compareJudges } from './score-run'
 import { TraceView } from './trace-view'
 
 function RunColumn({ run, label }: { run: Run; label: string }) {
@@ -10,7 +10,7 @@ function RunColumn({ run, label }: { run: Run; label: string }) {
       <h4 className="text-sm font-semibold">
         Run {label} · <span className="font-normal text-slate-500">{run.status}</span>
       </h4>
-      {run.scores ? <ScoreBadges scores={run.scores} /> : <p className="text-xs text-slate-500">Not scored.</p>}
+      {run.scores ? <ScoreBadges scores={run.scores} judge={run.judge} /> : <p className="text-xs text-slate-500">Not scored.</p>}
       <TraceView trace={{ ...run.trace, k: run.config.k, multi_query: run.config.multi_query, translator: run.config.translator }} />
       <h3 className="mt-4 text-sm font-semibold">Answer</h3>
       {run.answer ? (
@@ -78,6 +78,13 @@ export function RunCompare({ idA, idB }: { idA: string; idB: string }) {
           ))}
         </tbody>
       </table>
+      {a.scores && b.scores && compareJudges(a.judge, b.judge) !== 'same' && (
+        <p data-testid="judge-warning" role="note" className="mt-2 text-xs text-amber-700">
+          {compareJudges(a.judge, b.judge) === 'different'
+            ? 'These runs were scored by different judges, so their scores are not directly comparable.'
+            : 'The judge is unknown for at least one of these runs, so their scores may not be comparable.'}
+        </p>
+      )}
       <p data-testid="overlap" className="mt-3 text-xs text-slate-600">
         Retrieved chunks: {overlap.shared} shared · {overlap.onlyA} only in A · {overlap.onlyB} only in B
       </p>

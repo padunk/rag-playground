@@ -46,6 +46,14 @@ class LlmConfig(Frozen):
     base_url: str | None = None
 
 
+class JudgeConfig(Frozen):
+    """Which LLM produced a run's scores. Never includes the API key."""
+
+    provider: str
+    model: str
+    base_url: str | None = None
+
+
 class RunConfig(Frozen):
     query: str
     k: int
@@ -86,6 +94,7 @@ class Run(Frozen):
     status: Literal["retrieved", "answered", "failed"]
     error: RunError | None = None
     scores: dict[str, float] | None = None  # merged from the sidecar on read
+    judge: JudgeConfig | None = None  # who scored it (may differ from the run's own model)
 
 
 class RunSummary(Frozen):
@@ -97,6 +106,7 @@ class RunSummary(Frozen):
     hit_count: int
     model: str | None = None
     scores: dict[str, float] | None = None
+    judge: JudgeConfig | None = None
 
 
 def summarize(run: Run) -> RunSummary:
@@ -110,6 +120,7 @@ def summarize(run: Run) -> RunSummary:
         hit_count=len(run.trace.hits),
         model=run.config.llm.model if run.config.llm else None,
         scores=run.scores,
+        judge=run.judge,
     )
 
 
@@ -178,17 +189,25 @@ class RunStore:
             run = Run.model_validate_json((self.runs_dir / f"{run_id}.json").read_text(encoding="utf-8"))
         except (FileNotFoundError, ValueError):
             return None
-        scores = self._read_scores(run_id)
-        return run.model_copy(update={"scores": scores}) if scores else run
+        scores, judge = self._read_scores(run_id)
+        return run.model_copy(update={"scores": scores, "judge": judge}) if scores else run
 
-    def _read_scores(self, run_id: str) -> dict[str, float] | None:
+    def _read_scores(self, run_id: str) -> tuple[dict[str, float] | None, JudgeConfig | None]:
         try:
             raw = json.loads((self.runs_dir / f"{run_id}.scores.json").read_text(encoding="utf-8"))
-            return {str(k): float(v) for k, v in raw.items()}
+            # Sidecars written before the judge was recorded were a flat {metric: value} object.
+            flat = raw.get("scores") if isinstance(raw.get("scores"), dict) else raw
+            scores = {str(k): float(v) for k, v in flat.items()}
         except (FileNotFoundError, ValueError, AttributeError, TypeError):
-            return None
+            return None, None
+        try:
+            # A bad judge record must not hide valid scores.
+            judge = JudgeConfig.model_validate(raw["judge"]) if isinstance(raw.get("judge"), dict) else None
+        except ValueError:
+            judge = None
+        return scores, judge
 
-    def add_scores(self, run_id: str, scores: dict[str, float]) -> Run | None:
+    def add_scores(self, run_id: str, scores: dict[str, float], judge: JudgeConfig) -> Run | None:
         """Attach scores once. Returns None if the run is gone; raises FileExistsError if already scored."""
         if not _ID_RE.match(run_id):
             return None
@@ -199,7 +218,7 @@ class RunStore:
             # sidecar exists (exclusive create), and readers never see a partial file.
             final = self.runs_dir / f"{run_id}.scores.json"
             tmp = self.runs_dir / f"{run_id}.scores.tmp"
-            tmp.write_text(json.dumps(scores), encoding="utf-8")
+            tmp.write_text(json.dumps({"scores": scores, "judge": judge.model_dump()}), encoding="utf-8")
             try:
                 os.link(tmp, final)
             finally:

@@ -10,10 +10,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.llm_errors import LLMError
+from app.netguard import GuardedTransport
+
 OPENAI_DEFAULT_BASE = "https://api.openai.com/v1"
 ANTHROPIC_BASE = "https://api.anthropic.com/v1"
 ANTHROPIC_VERSION = "2023-06-01"
-MAX_OUTPUT_TOKENS = 1024
+MAX_OUTPUT_TOKENS = 4096  # generous: reasoning models spend part of it on hidden thinking
 TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
 MAX_ERROR_CHARS = 300
 
@@ -22,15 +25,6 @@ SYSTEM_PROMPT = (
     "Cite passages like [1] or [2]. If the passages do not contain the answer, say you "
     "cannot answer from the provided documents instead of guessing."
 )
-
-
-class LLMError(Exception):
-    """A user-facing provider failure. `message` never contains the API key."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 class LLMProvider(Protocol):
@@ -120,8 +114,11 @@ class OpenAICompatProvider:
         self._transport = transport
 
     async def stream(self, system: str, user: str) -> AsyncIterator[str]:
+        # OpenAI's newer models reject `max_tokens`; OpenAI-compatible servers (Ollama, vLLM, ...) expect it.
+        limit = "max_completion_tokens" if urlsplit(self._base).hostname == "api.openai.com" else "max_tokens"
         body = {
             "model": self._model,
+            limit: MAX_OUTPUT_TOKENS,
             "stream": True,
             "messages": [
                 {"role": "system", "content": system},
@@ -129,17 +126,19 @@ class OpenAICompatProvider:
             ],
         }
         headers = {"Authorization": f"Bearer {self._key}"}
+        finished = False
         try:
-            async with httpx.AsyncClient(
-                timeout=TIMEOUT, transport=self._transport, follow_redirects=False
-            ) as client:
+            # A fresh guarded transport per call: the client closes it on exit and stream() may run many times.
+            transport = self._transport or GuardedTransport(allow_private=allow_private_hosts())
+            async with httpx.AsyncClient(timeout=TIMEOUT, transport=transport, follow_redirects=False) as client:
                 async with client.stream(
                     "POST", f"{self._base}/chat/completions", json=body, headers=headers
                 ) as resp:
                     await _raise_for_status(resp, self._key)
                     async for _, data in _sse_data(resp):
                         if data.strip() == "[DONE]":
-                            return
+                            finished = True
+                            break
                         try:
                             obj = json.loads(data)
                         except json.JSONDecodeError:
@@ -153,6 +152,13 @@ class OpenAICompatProvider:
                             text = (choice.get("delta") or {}).get("content")
                             if text:
                                 yield text
+                            reason = choice.get("finish_reason")
+                            if reason == "length":
+                                raise LLMError("truncated", "The answer was cut off at the token limit. Reasoning models can use it up before answering; try a non-reasoning model.")
+                            if reason:
+                                finished = True
+                if not finished:
+                    raise LLMError("provider_error", "The provider ended the stream before the answer finished.")
         except httpx.HTTPError as e:
             raise LLMError("provider_unreachable", redact(f"Could not reach the provider: {type(e).__name__}", self._key)) from None
 
@@ -183,9 +189,8 @@ class AnthropicProvider:
         }
         headers = {"x-api-key": self._key, "anthropic-version": ANTHROPIC_VERSION}
         try:
-            async with httpx.AsyncClient(
-                timeout=TIMEOUT, transport=self._transport, follow_redirects=False
-            ) as client:
+            transport = self._transport or GuardedTransport(allow_private=False)
+            async with httpx.AsyncClient(timeout=TIMEOUT, transport=transport, follow_redirects=False) as client:
                 async with client.stream(
                     "POST", f"{self._base}/messages", json=body, headers=headers
                 ) as resp:
@@ -204,6 +209,8 @@ class AnthropicProvider:
                         elif event == "error":
                             msg = (obj.get("error") or {}).get("message", "unknown error")
                             raise LLMError("provider_error", redact(str(msg)[:MAX_ERROR_CHARS], self._key))
+                        elif event == "message_delta" and (obj.get("delta") or {}).get("stop_reason") == "max_tokens":
+                            raise LLMError("truncated", "The answer was cut off at the token limit. Reasoning models can use it up before answering; try a non-reasoning model.")
                         elif event == "message_stop":
                             return
                     raise LLMError("provider_error", "The provider ended the stream before the answer finished.")

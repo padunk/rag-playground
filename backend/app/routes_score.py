@@ -10,7 +10,7 @@ from app.errors import UploadError
 from app.llm import LLMError, redact
 from app.routes_ask import LlmParams, ProviderFactory, get_provider_factory
 from app.routes_files import runs_for
-from app.runs import Run, RunStore
+from app.runs import JudgeConfig, Run, RunStore
 from app.scoring import score_run
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -43,6 +43,12 @@ async def score(
     except LLMError as e:
         raise UploadError(422, e.code, e.message) from None
 
+    # The judge may be a different model than the one that answered (e.g. a stronger one); record who it was.
+    judge = JudgeConfig(
+        provider=params.provider,
+        model=params.model,
+        base_url=params.base_url.strip().rstrip("/") if params.provider == "openai_compatible" and params.base_url else None,
+    )
     token = (str(runs.dir), run_id)
     with _inflight_lock:
         if token in _inflight:
@@ -56,7 +62,7 @@ async def score(
         except Exception:
             raise UploadError(502, "internal", "Scoring failed unexpectedly.") from None
         try:
-            scored = await run_in_threadpool(runs.add_scores, run_id, scores)
+            scored = await run_in_threadpool(runs.add_scores, run_id, scores, judge)
         except FileExistsError:
             raise UploadError(409, "already_scored", "This run has already been scored.") from None
         if scored is None:

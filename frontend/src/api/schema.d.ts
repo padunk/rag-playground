@@ -318,6 +318,18 @@ export interface components {
             model: string;
         };
         /**
+         * JudgeConfig
+         * @description Which LLM produced a run's scores. Never includes the API key.
+         */
+        JudgeConfig: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Base Url */
+            base_url?: string | null;
+        };
+        /**
          * LlmConfig
          * @description Never includes the API key.
          */
@@ -399,6 +411,7 @@ export interface components {
             scores?: {
                 [key: string]: number;
             } | null;
+            judge?: components["schemas"]["JudgeConfig"] | null;
         };
         /** RunConfig */
         RunConfig: {
@@ -464,6 +477,7 @@ export interface components {
             scores?: {
                 [key: string]: number;
             } | null;
+            judge?: components["schemas"]["JudgeConfig"] | null;
         };
         /** RunTrace */
         RunTrace: {

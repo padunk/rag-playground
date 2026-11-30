@@ -8,7 +8,28 @@ export const SCORE_LABELS: Record<string, string> = {
   answer_relevance: 'Answer relevance',
 }
 
-export function ScoreBadges({ scores }: { scores: Record<string, number> | null | undefined }) {
+export interface Judge {
+  provider: string
+  model: string
+  base_url?: string | null
+}
+
+/** 'same' | 'different' | 'unknown' (a run scored before judges were recorded). */
+export function compareJudges(a?: Judge | null, b?: Judge | null): 'same' | 'different' | 'unknown' {
+  if (!a || !b) return 'unknown'
+  const norm = (u?: string | null) => (u ?? '').trim().replace(/\/+$/, '')
+  return a.provider === b.provider && a.model === b.model && norm(a.base_url) === norm(b.base_url)
+    ? 'same'
+    : 'different'
+}
+
+export function ScoreBadges({
+  scores,
+  judge,
+}: {
+  scores: Record<string, number> | null | undefined
+  judge?: Judge | null
+}) {
   if (!scores) return null
   return (
     <span data-testid="scores" className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-700">
@@ -19,6 +40,9 @@ export function ScoreBadges({ scores }: { scores: Record<string, number> | null 
           </span>
         ) : null,
       )}
+      <span data-testid="judge" className="text-slate-500">
+        judge: {judge ? judge.model : 'unknown'}
+      </span>
     </span>
   )
 }

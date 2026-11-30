@@ -91,7 +91,7 @@ def test_scores_are_computed_and_attached(client, run_id, judge):
     assert 0 < s["answer_relevance"] <= 1
     again = client.get(f"/api/runs/{run_id}").json()
     assert again["scores"] == s
-    assert {k: v for k, v in again.items() if k != "scores"} == {k: v for k, v in before.items() if k != "scores"}
+    assert {k: v for k, v in again.items() if k not in ("scores", "judge")} == {k: v for k, v in before.items() if k not in ("scores", "judge")}
     assert client.get("/api/runs").json()[0]["scores"] == s
     assert KEY not in r.text
 
@@ -158,3 +158,20 @@ def test_eviction_removes_sidecar(client, run_id, judge, data_dir):
     for _ in range(MAX_RUNS):
         client.post("/api/retrieve", json={"query": "moon", "k": 1, "multi_query": False})
     assert not list(data_dir.rglob(f"{run_id}.scores.json"))
+
+
+def test_judge_is_recorded_and_may_differ_from_the_answering_model(client, run_id, judge):
+    r = client.post(f"/api/runs/{run_id}/score", json={**BODY, "model": "stronger-judge", "base_url": "https://2.2.2.2/v1"})
+    assert r.status_code == 200
+    j = r.json()["judge"]
+    assert j == {"provider": "openai_compatible", "model": "stronger-judge", "base_url": "https://2.2.2.2/v1"}
+    assert KEY not in r.text
+    assert client.get("/api/runs").json()[0]["judge"] == j
+    assert client.get(f"/api/runs/{run_id}").json()["judge"] == j
+
+
+def test_legacy_flat_sidecar_still_reads(client, run_id, judge, data_dir):
+    (path,) = data_dir.rglob(f"{run_id}.json")
+    (path.parent / f"{run_id}.scores.json").write_text('{"faithfulness": 0.9}')
+    got = client.get(f"/api/runs/{run_id}").json()
+    assert got["scores"] == {"faithfulness": 0.9} and got["judge"] is None

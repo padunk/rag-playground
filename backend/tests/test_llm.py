@@ -151,3 +151,56 @@ def test_base_url_private_allowed_when_enabled():
     assert validate_base_url("http://localhost:11434/v1", allow_private=True) == "http://localhost:11434/v1"
     with pytest.raises(LLMError):
         validate_base_url("file:///etc/passwd", allow_private=True)
+
+
+async def _collect(p):
+    return [t async for t in p.stream("s", "u")]
+
+
+async def test_openai_sends_max_tokens_for_compatible_servers_and_completion_tokens_for_openai():
+    ok = sse(
+        (None, {"choices": [{"delta": {"content": "x"}}]}),
+        (None, {"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+    )
+    for base, field in (("http://llm.test/v1", "max_tokens"), ("https://api.openai.com/v1", "max_completion_tokens")):
+        seen: list = []
+        p = OpenAICompatProvider(base_url=base, api_key=KEY, model="m", transport=transport(200, ok, seen))
+        assert await _collect(p) == ["x"]
+        sent = json.loads(seen[0].content)
+        assert sent[field] > 0 and ({"max_tokens", "max_completion_tokens"} - {field}).isdisjoint(sent)
+
+
+async def test_openai_stream_cut_off_without_done_or_finish_reason_is_an_error():
+    body = sse((None, {"choices": [{"delta": {"content": "partial"}}]}))
+    p = OpenAICompatProvider(base_url="http://x/v1", api_key=KEY, model="m", transport=transport(200, body))
+    got = []
+    with pytest.raises(LLMError) as e:
+        async for t in p.stream("s", "u"):
+            got.append(t)
+    assert got == ["partial"] and e.value.code == "provider_error"
+
+
+async def test_openai_finish_reason_alone_counts_as_complete():
+    body = sse((None, {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}))
+    p = OpenAICompatProvider(base_url="http://x/v1", api_key=KEY, model="m", transport=transport(200, body))
+    assert await _collect(p) == ["ok"]
+
+
+async def test_openai_length_finish_is_reported_as_truncated():
+    body = sse((None, {"choices": [{"delta": {"content": "cut"}, "finish_reason": "length"}]}), (None, "[DONE]"))
+    p = OpenAICompatProvider(base_url="http://x/v1", api_key=KEY, model="m", transport=transport(200, body))
+    with pytest.raises(LLMError) as e:
+        await _collect(p)
+    assert e.value.code == "truncated"
+
+
+async def test_anthropic_max_tokens_stop_is_reported_as_truncated():
+    body = sse(
+        ("content_block_delta", {"delta": {"text": "cut"}}),
+        ("message_delta", {"delta": {"stop_reason": "max_tokens"}}),
+        ("message_stop", {}),
+    )
+    p = AnthropicProvider(api_key=KEY, model="m", transport=transport(200, body))
+    with pytest.raises(LLMError) as e:
+        await _collect(p)
+    assert e.value.code == "truncated"

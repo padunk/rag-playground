@@ -249,7 +249,37 @@ describe('Score this run', () => {
     fireEvent.click(within(items[0]).getByRole('checkbox'))
     fireEvent.click(within(items[1]).getByRole('checkbox'))
     const cmp = await screen.findByTestId('run-compare')
+    expect(within(cmp).queryByTestId('judge-warning')).toBeNull()
     expect(within(cmp).getByTestId('run-col-A')).toHaveTextContent('Not scored')
     expect(within(within(cmp).getByTestId('run-col-B')).getByTestId('scores')).toHaveTextContent('Context relevance: 1.00')
+  })
+
+  it('shows the judge and warns when two scored runs had different judges', async () => {
+    const j = (model: string) => ({ provider: 'openai_compatible', model, base_url: null })
+    const sa = { ...A, scores: SCORES, judge: j('judge-1') }
+    const sb = { ...B, scores: SCORES, judge: j('judge-2') }
+    listMock.mockResolvedValue([
+      { ...summary(B), scores: SCORES, judge: sb.judge },
+      { ...summary(A), scores: SCORES, judge: sa.judge },
+    ])
+    getRunMock.mockImplementation(async (id) => (id === 'a' ? sa : sb))
+    wrap(<RunsPanel />)
+    const items = await screen.findAllByTestId('run-item')
+    expect(within(items[0]).getByTestId('judge')).toHaveTextContent('judge: judge-2')
+    fireEvent.click(within(items[0]).getByRole('checkbox'))
+    fireEvent.click(within(items[1]).getByRole('checkbox'))
+    expect(await screen.findByTestId('judge-warning')).toHaveTextContent('different judges')
+  })
+
+  it('says the judge is unknown (rather than different) when a run predates judge recording', async () => {
+    const legacy = { ...A, scores: SCORES, judge: null }
+    const fresh = { ...B, scores: SCORES, judge: { provider: 'openai_compatible', model: 'j', base_url: null } }
+    listMock.mockResolvedValue([summary(B), summary(A)])
+    getRunMock.mockImplementation(async (id) => (id === 'a' ? legacy : fresh))
+    wrap(<RunsPanel />)
+    const items = await screen.findAllByTestId('run-item')
+    fireEvent.click(within(items[0]).getByRole('checkbox'))
+    fireEvent.click(within(items[1]).getByRole('checkbox'))
+    expect(await screen.findByTestId('judge-warning')).toHaveTextContent('judge is unknown')
   })
 })

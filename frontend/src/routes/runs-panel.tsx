@@ -47,7 +47,7 @@ export function RunsPanel() {
             </label>
             <div className="ml-6">
               {r.scores ? (
-                <ScoreBadges scores={r.scores} />
+                <ScoreBadges scores={r.scores} judge={r.judge} />
               ) : (
                 r.status === 'answered' && <ScoreRunButton runId={r.id} />
               )}
