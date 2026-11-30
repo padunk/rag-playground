@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getIndex, retrieveChunks } from '../api/client'
 import { LlmSettingsForm } from './llm-settings-form'
 import { loadSettings, saveSettings, type LlmSettings } from './llm-settings'
@@ -14,10 +14,18 @@ export function RetrievalPanel() {
   const [llm, setLlm] = useState<LlmSettings>(loadSettings)
   useEffect(() => saveSettings(llm), [llm])
 
+  const queryClient = useQueryClient()
   const retrieval = useMutation({
     mutationFn: () => retrieveChunks({ query: query.trim(), k, multi_query: multiQuery }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs'] }),
   })
   const ask = useAsk()
+  // Every finished query is a new Run; refresh history when the server announces it.
+  useEffect(() => {
+    if (ask.runId || ask.status === 'done' || ask.status === 'error') {
+      void queryClient.invalidateQueries({ queryKey: ['runs'] })
+    }
+  }, [ask.runId, ask.status, queryClient])
 
   if (!index.data || index.data.vector_count === 0) return null
 

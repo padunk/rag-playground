@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, UploadFile
@@ -10,7 +11,18 @@ from app.errors import UploadError
 from app.embeddings import Embedder, get_embedder
 from app.extract import extract_text
 from app.index import SessionIndex, get_store
-from app.retrieval import retrieve
+from app.retrieval import Trace, retrieve
+from app.runs import (
+    ChunkingConfig,
+    IndexConfig,
+    LlmConfig,
+    Run,
+    RunConfig,
+    RunError,
+    RunStore,
+    RunSummary,
+    RunTrace,
+)
 from app.session import session_id
 from app.storage import FileRecord, SessionStore
 from app.uploads import MAX_BYTES, check_size, check_type, display_name
@@ -145,6 +157,10 @@ def index_for(root: Path = Depends(data_root), sid: str = Depends(session_id)) -
     return SessionIndex(get_store(root), sid)
 
 
+def runs_for(root: Path = Depends(data_root), sid: str = Depends(session_id)) -> RunStore:
+    return RunStore(root, sid)
+
+
 @index_router.get("", response_model=IndexOut)
 async def index_status(
     idx: SessionIndex = Depends(index_for),
@@ -161,6 +177,7 @@ async def index_status(
 @index_router.post("", response_model=IndexOut)
 async def build_index(
     params: ChunkParams,
+    runs: RunStore = Depends(runs_for),
     idx: SessionIndex = Depends(index_for),
     embedder: Embedder = Depends(get_embedder),
     store: SessionStore = Depends(store_for),
@@ -187,6 +204,17 @@ async def build_index(
         separators=params.separators,
     )
     count = await run_in_threadpool(idx.rebuild, docs, splitter, embedder)
+    runs.save_index_config(
+        IndexConfig(
+            chunking=ChunkingConfig(
+                splitter=params.splitter,
+                chunk_size=params.chunk_size,
+                overlap=params.overlap,
+                separators=params.separators,
+            ),
+            embedder=embedder.name,
+        )
+    )
     return IndexOut(vector_count=count, file_count=len(docs), model=embedder.name)
 
 
@@ -220,6 +248,7 @@ class HitOut(BaseModel):
 
 
 class RetrievalTrace(BaseModel):
+    run_id: str | None = None
     queries: list[str]
     k: int
     multi_query: bool
@@ -235,14 +264,65 @@ async def retrieve_chunks(
     params: RetrieveParams,
     idx: SessionIndex = Depends(index_for),
     embedder: Embedder = Depends(get_embedder),
+    runs: RunStore = Depends(runs_for),
 ) -> RetrievalTrace:
     trace = await run_in_threadpool(
         retrieve, idx, embedder, params.query, k=params.k, multi_query=params.multi_query
     )
+    # Bookkeeping must not fail a retrieval that already succeeded (mirrors /api/ask).
+    try:
+        run_id: str | None = (
+            await run_in_threadpool(record_run, runs, params, trace, answer=None, status="retrieved")
+        ).id
+    except Exception:
+        logging.getLogger(__name__).exception("Failed to record run")
+        run_id = None
     return RetrievalTrace(
+        run_id=run_id,
         queries=trace.queries,
         k=trace.k,
         multi_query=trace.multi_query,
         translator=trace.translator,
         hits=[HitOut(**vars(h)) for h in trace.hits],
     )
+
+
+def record_run(
+    runs: RunStore,
+    params: "RetrieveParams",
+    trace: Trace,
+    *,
+    answer: str | None,
+    status: str,
+    error: RunError | None = None,
+    llm: LlmConfig | None = None,
+) -> Run:
+    """Freeze this query's config + trace (+ answer) into an immutable Run."""
+    config = RunConfig(
+        query=params.query,
+        k=params.k,
+        multi_query=params.multi_query,
+        translator=trace.translator,
+        index=runs.load_index_config(),
+        llm=llm,
+    )
+    run_trace = RunTrace.model_validate(
+        {"queries": trace.queries, "hits": [vars(h) for h in trace.hits]}
+    )
+    return runs.add(config=config, trace=run_trace, answer=answer, status=status, error=error)
+
+
+runs_router = APIRouter(prefix="/api/runs", tags=["runs"])
+
+
+@runs_router.get("", response_model=list[RunSummary])
+async def list_runs(runs: RunStore = Depends(runs_for)) -> list[RunSummary]:
+    return await run_in_threadpool(runs.list)
+
+
+@runs_router.get("/{run_id}", response_model=Run)
+async def get_run(run_id: str, runs: RunStore = Depends(runs_for)) -> Run:
+    run = await run_in_threadpool(runs.get, run_id)
+    if run is None:
+        raise UploadError(404, "not_found", "That run is not in this session.")
+    return run

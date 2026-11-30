@@ -1,9 +1,10 @@
 import json
 from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict
+import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import Field, SecretStr, model_validator
@@ -24,7 +25,10 @@ from app.llm import (
     validate_base_url,
 )
 from app.retrieval import retrieve
-from app.routes_files import RetrieveParams, index_for
+from app.routes_files import RetrieveParams, index_for, record_run, runs_for
+from app.runs import LlmConfig, RunError, RunStore
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ask", tags=["ask"])
 
@@ -66,15 +70,23 @@ def _sse(event: str, payload: dict) -> str:
 @router.post("")
 async def ask(
     params: AskParams,
+    response: Response,
     idx: SessionIndex = Depends(index_for),
     embedder: Embedder = Depends(get_embedder),
     factory: ProviderFactory = Depends(get_provider_factory),
+    runs: RunStore = Depends(runs_for),
 ) -> StreamingResponse:
     secret = params.api_key.get_secret_value()
     try:
         provider = await run_in_threadpool(factory, params)  # validates base URL before anything streams
     except LLMError as e:
         raise UploadError(422, e.code, e.message) from None
+
+    llm_cfg = LlmConfig(
+        provider=params.provider,
+        model=params.model,
+        base_url=params.base_url if params.provider == "openai_compatible" else None,
+    )
 
     async def events() -> AsyncIterator[str]:
         # Phase 1: retrieval trace.
@@ -86,22 +98,53 @@ async def ask(
             yield _sse("error", {"code": "retrieval_failed", "message": "Retrieval failed unexpectedly."})
             return
         yield _sse("trace", {**asdict(trace), "hits": [asdict(h) for h in trace.hits]})
-        if not trace.hits:
-            yield _sse("error", {"code": "no_context", "message": "Nothing was retrieved, so there is nothing to answer from. Index some documents first."})
-            return
-        # Phase 2: generation.
-        try:
-            async for text in provider.stream(SYSTEM_PROMPT, build_context_prompt(params.query, trace.hits)):
-                yield _sse("token", {"text": text})
-            yield _sse("done", {})
-        except LLMError as e:
-            yield _sse("error", {"code": e.code, "message": redact(e.message, secret)})
-        except Exception:
-            # Deliberately generic: unexpected exception text could carry request details.
-            yield _sse("error", {"code": "internal", "message": "Generation failed unexpectedly."})
 
-    return StreamingResponse(
+        answer: list[str] = []
+        error: RunError | None = None
+        if not trace.hits:
+            error = RunError(
+                code="no_context",
+                message="Nothing was retrieved, so there is nothing to answer from. Index some documents first.",
+            )
+            yield _sse("error", error.model_dump())
+        else:
+            # Phase 2: generation.
+            try:
+                async for text in provider.stream(SYSTEM_PROMPT, build_context_prompt(params.query, trace.hits)):
+                    answer.append(text)
+                    yield _sse("token", {"text": text})
+                yield _sse("done", {})
+            except LLMError as e:
+                error = RunError(code=e.code, message=redact(e.message, secret))
+                yield _sse("error", error.model_dump())
+            except Exception:
+                # Deliberately generic: unexpected exception text could carry request details.
+                error = RunError(code="internal", message="Generation failed unexpectedly.")
+                yield _sse("error", error.model_dump())
+
+        # Freeze the run (never includes the key: LlmConfig has no key field).
+        try:
+            run = await run_in_threadpool(
+                record_run,
+                runs,
+                params,
+                trace,
+                answer="".join(answer) if answer else None,
+                status="failed" if error else "answered",
+                error=error,
+                llm=llm_cfg,
+            )
+            yield _sse("run", {"run_id": run.id})
+        except Exception:
+            # A bookkeeping failure must not turn a finished answer into an error, but it must be visible.
+            logger.exception("Failed to record run")
+
+    streaming = StreamingResponse(
         events(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+    # Returning our own Response drops cookies set on the injected one (a brand-new session's sid).
+    for cookie in response.headers.getlist("set-cookie"):
+        streaming.headers.append("set-cookie", cookie)
+    return streaming

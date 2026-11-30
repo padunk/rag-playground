@@ -91,6 +91,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run */
+        get: operations["get_run_api_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -194,6 +228,17 @@ export interface components {
             /** Chunks */
             chunks: components["schemas"]["ChunkOut"][];
         };
+        /** ChunkingConfig */
+        ChunkingConfig: {
+            /** Splitter */
+            splitter: string;
+            /** Chunk Size */
+            chunk_size: number;
+            /** Overlap */
+            overlap: number;
+            /** Separators */
+            separators: string[];
+        };
         /** FileOut */
         FileOut: {
             /** Id */
@@ -240,6 +285,12 @@ export interface components {
             /** Matched Queries */
             matched_queries: number[];
         };
+        /** IndexConfig */
+        IndexConfig: {
+            chunking: components["schemas"]["ChunkingConfig"];
+            /** Embedder */
+            embedder: string;
+        };
         /** IndexOut */
         IndexOut: {
             /** Vector Count */
@@ -249,8 +300,22 @@ export interface components {
             /** Model */
             model: string;
         };
+        /**
+         * LlmConfig
+         * @description Never includes the API key.
+         */
+        LlmConfig: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Base Url */
+            base_url?: string | null;
+        };
         /** RetrievalTrace */
         RetrievalTrace: {
+            /** Run Id */
+            run_id?: string | null;
             /** Queries */
             queries: string[];
             /** K */
@@ -276,6 +341,95 @@ export interface components {
              * @default true
              */
             multi_query: boolean;
+        };
+        /** Run */
+        Run: {
+            /** Id */
+            id: string;
+            /** Created At */
+            created_at: string;
+            config: components["schemas"]["RunConfig"];
+            trace: components["schemas"]["RunTrace"];
+            /** Answer */
+            answer?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "retrieved" | "answered" | "failed";
+            error?: components["schemas"]["RunError"] | null;
+            /** Scores */
+            scores?: {
+                [key: string]: number;
+            } | null;
+        };
+        /** RunConfig */
+        RunConfig: {
+            /** Query */
+            query: string;
+            /** K */
+            k: number;
+            /** Multi Query */
+            multi_query: boolean;
+            /** Translator */
+            translator: string;
+            index?: components["schemas"]["IndexConfig"] | null;
+            llm?: components["schemas"]["LlmConfig"] | null;
+        };
+        /** RunError */
+        RunError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** RunHit */
+        RunHit: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** File Id */
+            file_id: string;
+            /** File Name */
+            file_name: string;
+            /** Chunk Index */
+            chunk_index: number;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Text */
+            text: string;
+            /** Score */
+            score: number;
+            /** Matched Queries */
+            matched_queries: number[];
+        };
+        /** RunSummary */
+        RunSummary: {
+            /** Id */
+            id: string;
+            /** Created At */
+            created_at: string;
+            /** Query */
+            query: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "retrieved" | "answered" | "failed";
+            /** Answer Preview */
+            answer_preview?: string | null;
+            /** Hit Count */
+            hit_count: number;
+            /** Model */
+            model?: string | null;
+        };
+        /** RunTrace */
+        RunTrace: {
+            /** Queries */
+            queries: string[];
+            /** Hits */
+            hits: components["schemas"]["RunHit"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -493,6 +647,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunSummary"][];
+                };
+            };
+        };
+    };
+    get_run_api_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
                 };
             };
             /** @description Validation Error */

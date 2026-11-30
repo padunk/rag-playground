@@ -76,7 +76,7 @@ def test_two_phase_stream_trace_then_tokens_then_done(indexed, stub):
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     events = parse(r.text)
     kinds = [e for e, _ in events]
-    assert kinds == ["trace", "token", "token", "token", "done"]
+    assert kinds == ["trace", "token", "token", "token", "done", "run"]
     trace = events[0][1]
     assert trace["hits"][0]["file_name"] == "space.txt" and trace["k"] == 2
     assert "".join(d["text"] for e, d in events if e == "token") == "The Saturn V [1]"
@@ -87,7 +87,7 @@ def test_two_phase_stream_trace_then_tokens_then_done(indexed, stub):
 
 def test_empty_index_sends_trace_then_no_context_error(client, stub):
     events = parse(client.post("/api/ask", json=BODY).text)
-    assert [e for e, _ in events] == ["trace", "error"]
+    assert [e for e, _ in events] == ["trace", "error", "run"]
     assert events[0][1]["hits"] == [] and events[1][1]["code"] == "no_context"
     assert stub.prompts == []
 
@@ -95,14 +95,15 @@ def test_empty_index_sends_trace_then_no_context_error(client, stub):
 def test_provider_error_midstream_surfaces_as_error_event(indexed, stub):
     stub.fail = LLMError("bad_key", "The provider rejected the API key.")
     events = parse(indexed.post("/api/ask", json=BODY).text)
-    assert events[-1] == ("error", {"code": "bad_key", "message": "The provider rejected the API key."})
+    assert events[-2] == ("error", {"code": "bad_key", "message": "The provider rejected the API key."})
+    assert events[-1][0] == "run"
 
 
 def test_unexpected_exception_is_generic_and_leaks_nothing(indexed, stub):
     stub.fail = RuntimeError(f"boom with {KEY}")
     r = indexed.post("/api/ask", json=BODY)
     assert KEY not in r.text
-    assert parse(r.text)[-1][1]["code"] == "internal"
+    assert parse(r.text)[-2][1]["code"] == "internal"
 
 
 def test_validation_errors_never_echo_the_key(client, stub):

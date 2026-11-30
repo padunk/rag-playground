@@ -23,6 +23,11 @@ export type RetrieveParams =
 export type RetrievalTrace =
   paths['/api/retrieve']['post']['responses']['200']['content']['application/json']
 
+export type RunSummary = paths['/api/runs']['get']['responses']['200']['content']['application/json'][number]
+
+export type Run =
+  paths['/api/runs/{run_id}']['get']['responses']['200']['content']['application/json']
+
 export class ApiError extends Error {
   readonly _tag = 'ApiError'
 }
@@ -151,3 +156,8 @@ export const retrieveChunks = async (params: RetrieveParams): Promise<RetrievalT
   }
   return (await res.json()) as RetrievalTrace
 }
+
+export const listRuns = (): Promise<RunSummary[]> => runOrThrow(getJson<RunSummary[]>('/api/runs'))
+
+export const getRun = (id: string): Promise<Run> =>
+  runOrThrow(getJson<Run>(`/api/runs/${encodeURIComponent(id)}`))

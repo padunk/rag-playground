@@ -30,6 +30,7 @@ export const AskEvent = Schema.Union(
   Schema.Struct({ event: Schema.Literal('trace'), data: Trace }),
   Schema.Struct({ event: Schema.Literal('token'), data: Schema.Struct({ text: Schema.String }) }),
   Schema.Struct({ event: Schema.Literal('done'), data: Schema.Struct({}) }),
+  Schema.Struct({ event: Schema.Literal('run'), data: Schema.Struct({ run_id: Schema.String }) }),
   Schema.Struct({
     event: Schema.Literal('error'),
     data: Schema.Struct({ code: Schema.String, message: Schema.String }),

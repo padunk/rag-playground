@@ -4,10 +4,10 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Run = frozen config + query + per-stage trace + (optional) eval scores, immutable once created, stored in the session (D12).
-- [ ] Run history for the session, owned by TanStack Query with correct invalidation on new runs (D19).
-- [ ] Two-up compare view: select any two runs and see configs, retrieval traces, and answers side by side, with the config deltas made obvious (D12).
-- [ ] Run shape is designed to later hold eval scores without breaking (forward-compatible with ticket 09).
-- [ ] pytest covers Run immutability and persistence; Vitest/RTL covers history + two-up compare rendering.
+- [x] Run = frozen config + query + per-stage trace + (optional) eval scores, immutable once created, stored in the session (D12).
+- [x] Run history for the session, owned by TanStack Query with correct invalidation on new runs (D19).
+- [x] Two-up compare view: select any two runs and see configs, retrieval traces, and answers side by side, with the config deltas made obvious (D12).
+- [x] Run shape is designed to later hold eval scores without breaking (forward-compatible with ticket 09).
+- [x] pytest covers Run immutability and persistence; Vitest/RTL covers history + two-up compare rendering.
