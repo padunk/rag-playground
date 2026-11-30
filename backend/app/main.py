@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.errors import UploadError
-from app.routes_files import index_router, router as files_router
+from app.routes_files import index_router, retrieve_router, router as files_router
 
 app = FastAPI(title="RAG Playground API", version="0.1.0")
 
@@ -17,6 +17,7 @@ app.add_middleware(
 
 app.include_router(files_router)
 app.include_router(index_router)
+app.include_router(retrieve_router)
 
 
 @app.exception_handler(UploadError)

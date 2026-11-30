@@ -10,6 +10,7 @@ from app.errors import UploadError
 from app.embeddings import Embedder, get_embedder
 from app.extract import extract_text
 from app.index import SessionIndex, get_store
+from app.retrieval import retrieve
 from app.session import session_id
 from app.storage import FileRecord, SessionStore
 from app.uploads import MAX_BYTES, check_size, check_type, display_name
@@ -187,3 +188,61 @@ async def build_index(
     )
     count = await run_in_threadpool(idx.rebuild, docs, splitter, embedder)
     return IndexOut(vector_count=count, file_count=len(docs), model=embedder.name)
+
+
+MAX_QUERY_CHARS = 2_000
+MAX_K = 50
+
+
+class RetrieveParams(BaseModel):
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    k: int = Field(4, ge=1, le=MAX_K)
+    multi_query: bool = True
+
+    @model_validator(mode="after")
+    def _strip(self) -> "RetrieveParams":
+        self.query = self.query.strip()
+        if not self.query:
+            raise ValueError("query must not be blank")
+        return self
+
+
+class HitOut(BaseModel):
+    chunk_id: str
+    file_id: str
+    file_name: str
+    chunk_index: int
+    start: int
+    end: int
+    text: str
+    score: float
+    matched_queries: list[int]
+
+
+class RetrievalTrace(BaseModel):
+    queries: list[str]
+    k: int
+    multi_query: bool
+    translator: str
+    hits: list[HitOut]
+
+
+retrieve_router = APIRouter(prefix="/api/retrieve", tags=["retrieve"])
+
+
+@retrieve_router.post("", response_model=RetrievalTrace)
+async def retrieve_chunks(
+    params: RetrieveParams,
+    idx: SessionIndex = Depends(index_for),
+    embedder: Embedder = Depends(get_embedder),
+) -> RetrievalTrace:
+    trace = await run_in_threadpool(
+        retrieve, idx, embedder, params.query, k=params.k, multi_query=params.multi_query
+    )
+    return RetrievalTrace(
+        queries=trace.queries,
+        k=trace.k,
+        multi_query=trace.multi_query,
+        translator=trace.translator,
+        hits=[HitOut(**vars(h)) for h in trace.hits],
+    )

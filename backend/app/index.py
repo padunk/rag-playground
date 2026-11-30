@@ -72,6 +72,45 @@ class SessionIndex:
             except NotFoundError:
                 return 0
 
+    def query(self, vectors: list[list[float]], k: int) -> list[list[dict]]:
+        """Top-k per query vector as plain rows; an unindexed session yields empty lists."""
+        with self._store.lock:
+            try:
+                col = self._store.client.get_collection(self.collection_name)
+            except NotFoundError:
+                return [[] for _ in vectors]
+            n = col.count()
+            if n == 0:
+                return [[] for _ in vectors]
+            # Collections built before the cosine switch use Chroma's default squared-L2 space;
+            # for unit-length embeddings cosine similarity is 1 - d/2 there.
+            scale = 1.0 if (col.metadata or {}).get("hnsw:space") == "cosine" else 0.5
+            res = col.query(
+                query_embeddings=vectors,
+                n_results=min(k, n),
+                include=["documents", "metadatas", "distances"],
+            )
+        out: list[list[dict]] = []
+        for ids, docs, metas, dists in zip(
+            res["ids"], res["documents"], res["metadatas"], res["distances"]
+        ):
+            out.append(
+                [
+                    {
+                        "chunk_id": cid,
+                        "file_id": m["file_id"],
+                        "file_name": m["file_name"],
+                        "chunk_index": m["chunk_index"],
+                        "start": m["start"],
+                        "end": m["end"],
+                        "text": doc,
+                        "score": round(1.0 - dist * scale, 6),  # distance -> cosine similarity
+                    }
+                    for cid, doc, m, dist in zip(ids, docs, metas, dists)
+                ]
+            )
+        return out
+
     def rebuild(
         self,
         docs: list[tuple[str, str, str]],  # (file_id, file_name, text)
@@ -99,7 +138,7 @@ class SessionIndex:
 
         client = self._store.client
         temp_name = f"{TEMP_PREFIX}{uuid.uuid4().hex}"
-        temp = client.create_collection(temp_name, metadata={"embedder": embedder.name})
+        temp = client.create_collection(temp_name, metadata={"embedder": embedder.name, "hnsw:space": "cosine"})
         try:
             for i in range(0, len(ids), BATCH):
                 s = slice(i, i + BATCH)

@@ -57,6 +57,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/retrieve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retrieve Chunks */
+        post: operations["retrieve_chunks_api_retrieve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -156,6 +173,27 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** HitOut */
+        HitOut: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** File Id */
+            file_id: string;
+            /** File Name */
+            file_name: string;
+            /** Chunk Index */
+            chunk_index: number;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Text */
+            text: string;
+            /** Score */
+            score: number;
+            /** Matched Queries */
+            matched_queries: number[];
+        };
         /** IndexOut */
         IndexOut: {
             /** Vector Count */
@@ -164,6 +202,34 @@ export interface components {
             file_count: number;
             /** Model */
             model: string;
+        };
+        /** RetrievalTrace */
+        RetrievalTrace: {
+            /** Queries */
+            queries: string[];
+            /** K */
+            k: number;
+            /** Multi Query */
+            multi_query: boolean;
+            /** Translator */
+            translator: string;
+            /** Hits */
+            hits: components["schemas"]["HitOut"][];
+        };
+        /** RetrieveParams */
+        RetrieveParams: {
+            /** Query */
+            query: string;
+            /**
+             * K
+             * @default 4
+             */
+            k: number;
+            /**
+             * Multi Query
+             * @default true
+             */
+            multi_query: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -315,6 +381,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndexOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retrieve_chunks_api_retrieve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetrieveParams"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetrievalTrace"];
                 };
             };
             /** @description Validation Error */

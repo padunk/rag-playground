@@ -4,10 +4,10 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Multi-query translation as the v1 query-translation step, behind a seam so HyDE / RAG-fusion / decomposition / step-back can slot in later (D2).
-- [ ] Top-k retrieval against the session's Chroma collection, with k and the translation on/off state as tunable knobs mapping 1:1 to parameters (D8).
-- [ ] Retrieval trace returned as the first phase of the response: the retrieved chunks, their scores, and the expanded queries used (D14).
-- [ ] UI renders the retrieval trace (chunks + scores) on its own, so the user can judge retrieval quality independent of generation.
-- [ ] pytest covers retrieval and trace shape against real embeddings + real Chroma on a known corpus (ordering, k, empty-retrieval case).
+- [x] Multi-query translation as the v1 query-translation step, behind a seam so HyDE / RAG-fusion / decomposition / step-back can slot in later (D2).
+- [x] Top-k retrieval against the session's Chroma collection, with k and the translation on/off state as tunable knobs mapping 1:1 to parameters (D8).
+- [x] Retrieval trace returned as the first phase of the response: the retrieved chunks, their scores, and the expanded queries used (D14).
+- [x] UI renders the retrieval trace (chunks + scores) on its own, so the user can judge retrieval quality independent of generation.
+- [x] pytest covers retrieval and trace shape against real embeddings + real Chroma on a known corpus (ordering, k, empty-retrieval case).

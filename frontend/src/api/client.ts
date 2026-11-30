@@ -17,6 +17,12 @@ export type ChunkPreview =
 
 export type IndexResult = paths['/api/index']['get']['responses']['200']['content']['application/json']
 
+export type RetrieveParams =
+  paths['/api/retrieve']['post']['requestBody']['content']['application/json']
+
+export type RetrievalTrace =
+  paths['/api/retrieve']['post']['responses']['200']['content']['application/json']
+
 export class ApiError extends Error {
   readonly _tag = 'ApiError'
 }
@@ -128,3 +134,20 @@ export const getIndex = (): Promise<IndexResult> => runOrThrow(getJson<IndexResu
 
 export const buildIndex = (params: ChunkParams): Promise<IndexResult> =>
   runOrThrow(postIndex(params))
+
+export const retrieveChunks = async (params: RetrieveParams): Promise<RetrievalTrace> => {
+  const res = await fetch(`${API_BASE}/api/retrieve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as {
+      message?: string
+      detail?: { msg?: string }[] | string
+    } | null
+    const detail = Array.isArray(err?.detail) ? err.detail[0]?.msg : err?.detail
+    throw new ApiError(err?.message ?? detail ?? `Retrieval failed (HTTP ${res.status})`)
+  }
+  return (await res.json()) as RetrievalTrace
+}

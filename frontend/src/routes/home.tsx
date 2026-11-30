@@ -1,6 +1,7 @@
 import { HelloPage } from './hello'
 import { UploadPanel } from './upload'
 import { ChunkPreviewPanel } from './chunk-preview'
+import { RetrievalPanel } from './retrieval'
 
 export function HomePage() {
   return (
@@ -9,6 +10,7 @@ export function HomePage() {
         <HelloPage />
         <UploadPanel />
         <ChunkPreviewPanel />
+        <RetrievalPanel />
       </div>
     </main>
   )
