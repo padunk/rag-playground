@@ -3,9 +3,16 @@ services:
     build: ./backend
     expose:
       - "8000"
+    environment:
+      DATA_DIR: /app/data
+    volumes:
+      - sessions:/app/data
   web:
     build: ./frontend
     ports:
       - "8080:8080"
     depends_on:
       - backend
+
+volumes:
+  sessions:
