@@ -4,10 +4,10 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Reference-free RAGAS metrics — faithfulness, context relevance, answer relevance — computed for a Run from its query + retrieved context + answer (D5, D15).
-- [ ] Judge is the same BYO provider the run used (D15, D9); no scoring happens unless the user explicitly triggers it (default off) (D15).
-- [ ] Scores are written onto the existing immutable Run and surface in run history + two-up compare (D12).
-- [ ] UI "Score this run" action with cost-aware copy (extra LLM calls on the user's key) and clear in-progress / failure states.
-- [ ] pytest covers metric computation and attachment to a Run using a stubbed judge.
+- [x] Reference-free RAGAS metrics — faithfulness, context relevance, answer relevance — computed for a Run from its query + retrieved context + answer (D5, D15).
+- [x] Judge is the same BYO provider the run used (D15, D9); no scoring happens unless the user explicitly triggers it (default off) (D15).
+- [x] Scores are written onto the existing immutable Run and surface in run history + two-up compare (D12).
+- [x] UI "Score this run" action with cost-aware copy (extra LLM calls on the user's key) and clear in-progress / failure states.
+- [x] pytest covers metric computation and attachment to a Run using a stubbed judge.

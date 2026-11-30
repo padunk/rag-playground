@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Run, RunSummary } from '../../api/client'
-import { getIndex, getRun, listRuns, retrieveChunks } from '../../api/client'
+import { getIndex, getRun, listRuns, retrieveChunks, scoreRun } from '../../api/client'
 import { RunsPanel } from '../runs-panel'
 import { RetrievalPanel } from '../retrieval'
 import { diffConfig, hitOverlap } from '../run-diff'
@@ -12,6 +12,7 @@ vi.mock('../../api/client', () => ({
   retrieveChunks: vi.fn(),
   listRuns: vi.fn(),
   getRun: vi.fn(),
+  scoreRun: vi.fn(),
 }))
 
 const hit = (id: string, score: number) => ({
@@ -57,6 +58,7 @@ const summary = (r: Run): RunSummary => ({
   answer_preview: r.answer,
   hit_count: r.trace.hits.length,
   model: r.config.llm?.model ?? null,
+  scores: r.scores ?? null,
 })
 
 const A = makeRun('a', { chunk: 500, model: 'gpt-a', answer: 'Answer from A', hits: ['f:0', 'f:1'] })
@@ -178,5 +180,76 @@ describe('history invalidation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retrieve' }))
     expect(await screen.findByText('Run history')).toBeInTheDocument()
     expect(listMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Score this run', () => {
+  const SCORES = { faithfulness: 0.5, context_relevance: 1, answer_relevance: 0.75 }
+  const saveLlm = (over = {}) =>
+    localStorage.setItem(
+      'rag-playground.llm',
+      JSON.stringify({ provider: 'openai_compatible', baseUrl: 'https://x/v1', model: 'm', apiKey: 'sk-k', ...over }),
+    )
+
+  it('shows cost-aware copy and refuses to call the API until a model and key are set', async () => {
+    listMock.mockResolvedValue([summary(A)])
+    wrap(<RunsPanel />)
+    const btn = await screen.findByRole('button', { name: 'Score this run' })
+    expect(screen.getByText(/extra LLM calls on your key/)).toBeInTheDocument()
+    fireEvent.click(btn)
+    expect(await screen.findByRole('alert')).toHaveTextContent('model and key')
+    expect(scoreRun).not.toHaveBeenCalled()
+  })
+
+  it('does not offer scoring for retrieval-only runs', async () => {
+    listMock.mockResolvedValue([summary(makeRun('r'))])
+    wrap(<RunsPanel />)
+    await screen.findByTestId('run-item')
+    expect(screen.queryByRole('button', { name: 'Score this run' })).toBeNull()
+  })
+
+  it('scores only on click, sends the stored key, then shows the scores', async () => {
+    saveLlm()
+    listMock.mockResolvedValueOnce([summary(A)]).mockResolvedValue([{ ...summary(A), scores: SCORES }])
+    vi.mocked(scoreRun).mockResolvedValue({ ...A, scores: SCORES })
+    wrap(<RunsPanel />)
+    const btn = await screen.findByRole('button', { name: 'Score this run' })
+    expect(scoreRun).not.toHaveBeenCalled()
+    fireEvent.click(btn)
+    await waitFor(() =>
+      expect(scoreRun).toHaveBeenCalledWith('a', {
+        provider: 'openai_compatible',
+        model: 'm',
+        api_key: 'sk-k',
+        base_url: 'https://x/v1',
+      }),
+    )
+    const badges = await screen.findByTestId('scores')
+    expect(badges).toHaveTextContent('Faithfulness: 0.50')
+    expect(badges).toHaveTextContent('Answer relevance: 0.75')
+    expect(screen.queryByRole('button', { name: 'Score this run' })).toBeNull()
+  })
+
+  it('shows a failure and lets the user retry', async () => {
+    saveLlm()
+    listMock.mockResolvedValue([summary(A)])
+    vi.mocked(scoreRun).mockRejectedValueOnce(new Error('The provider rejected the API key.'))
+    wrap(<RunsPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Score this run' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('rejected the API key')
+    expect(screen.getByRole('button', { name: 'Score this run' })).toBeEnabled()
+  })
+
+  it('shows scores (or "Not scored") for each run in compare', async () => {
+    const scored = { ...A, scores: SCORES }
+    listMock.mockResolvedValue([summary(B), { ...summary(A), scores: SCORES }])
+    getRunMock.mockImplementation(async (id) => (id === 'a' ? scored : B))
+    wrap(<RunsPanel />)
+    const items = await screen.findAllByTestId('run-item')
+    fireEvent.click(within(items[0]).getByRole('checkbox'))
+    fireEvent.click(within(items[1]).getByRole('checkbox'))
+    const cmp = await screen.findByTestId('run-compare')
+    expect(within(cmp).getByTestId('run-col-A')).toHaveTextContent('Not scored')
+    expect(within(within(cmp).getByTestId('run-col-B')).getByTestId('scores')).toHaveTextContent('Context relevance: 1.00')
   })
 })

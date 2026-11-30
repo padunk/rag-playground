@@ -125,6 +125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/score": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Score */
+        post: operations["score_api_runs__run_id__score_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -148,18 +165,6 @@ export interface components {
     schemas: {
         /** AskParams */
         AskParams: {
-            /** Query */
-            query: string;
-            /**
-             * K
-             * @default 4
-             */
-            k: number;
-            /**
-             * Multi Query
-             * @default true
-             */
-            multi_query: boolean;
             /**
              * Provider
              * @enum {string}
@@ -174,6 +179,18 @@ export interface components {
             api_key: string;
             /** Base Url */
             base_url?: string | null;
+            /** Query */
+            query: string;
+            /**
+             * K
+             * @default 4
+             */
+            k: number;
+            /**
+             * Multi Query
+             * @default true
+             */
+            multi_query: boolean;
         };
         /** Body_upload_file_api_files_post */
         Body_upload_file_api_files_post: {
@@ -312,6 +329,26 @@ export interface components {
             /** Base Url */
             base_url?: string | null;
         };
+        /**
+         * LlmParams
+         * @description Which BYO LLM to call, plus the key (per request, in memory only).
+         */
+        LlmParams: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "openai_compatible" | "anthropic";
+            /** Model */
+            model: string;
+            /**
+             * Api Key
+             * Format: password
+             */
+            api_key: string;
+            /** Base Url */
+            base_url?: string | null;
+        };
         /** RetrievalTrace */
         RetrievalTrace: {
             /** Run Id */
@@ -423,6 +460,10 @@ export interface components {
             hit_count: number;
             /** Model */
             model?: string | null;
+            /** Scores */
+            scores?: {
+                [key: string]: number;
+            } | null;
         };
         /** RunTrace */
         RunTrace: {
@@ -690,6 +731,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    score_api_runs__run_id__score_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmParams"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

@@ -1,6 +1,7 @@
 import { useQueries } from '@tanstack/react-query'
 import { getRun, type Run } from '../api/client'
 import { diffConfig, hitOverlap } from './run-diff'
+import { ScoreBadges } from './score-run'
 import { TraceView } from './trace-view'
 
 function RunColumn({ run, label }: { run: Run; label: string }) {
@@ -9,6 +10,7 @@ function RunColumn({ run, label }: { run: Run; label: string }) {
       <h4 className="text-sm font-semibold">
         Run {label} · <span className="font-normal text-slate-500">{run.status}</span>
       </h4>
+      {run.scores ? <ScoreBadges scores={run.scores} /> : <p className="text-xs text-slate-500">Not scored.</p>}
       <TraceView trace={{ ...run.trace, k: run.config.k, multi_query: run.config.multi_query, translator: run.config.translator }} />
       <h3 className="mt-4 text-sm font-semibold">Answer</h3>
       {run.answer ? (

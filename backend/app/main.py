@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app.errors import UploadError
 from app.tracing import setup_tracing
 from app.routes_ask import router as ask_router
+from app.routes_score import router as score_router
 from app.routes_files import index_router, retrieve_router, router as files_router, runs_router
 
 app = FastAPI(title="RAG Playground API", version="0.1.0")
@@ -25,6 +26,7 @@ app.include_router(index_router)
 app.include_router(retrieve_router)
 app.include_router(ask_router)
 app.include_router(runs_router)
+app.include_router(score_router)
 
 
 @app.exception_handler(UploadError)

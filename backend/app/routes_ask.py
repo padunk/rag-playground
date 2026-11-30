@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 
 from app.embeddings import Embedder, get_embedder
 from app.errors import UploadError
@@ -36,7 +36,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ask", tags=["ask"])
 
 
-class AskParams(RetrieveParams):
+class LlmParams(BaseModel):
+    """Which BYO LLM to call, plus the key (per request, in memory only)."""
+
     provider: Literal["openai_compatible", "anthropic"]
     model: str = Field(min_length=1, max_length=200)
     api_key: SecretStr = Field(min_length=1, max_length=500)
@@ -50,10 +52,14 @@ class AskParams(RetrieveParams):
         return self
 
 
-ProviderFactory = Callable[[AskParams], LLMProvider]
+class AskParams(RetrieveParams, LlmParams):
+    pass
 
 
-def default_provider_factory(p: AskParams) -> LLMProvider:
+ProviderFactory = Callable[[LlmParams], LLMProvider]
+
+
+def default_provider_factory(p: LlmParams) -> LLMProvider:
     key = p.api_key.get_secret_value()
     if p.provider == "anthropic":
         return AnthropicProvider(api_key=key, model=p.model)

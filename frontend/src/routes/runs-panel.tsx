@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { listRuns } from '../api/client'
 import { RunCompare } from './run-compare'
+import { ScoreBadges, ScoreRunButton } from './score-run'
 
 export function RunsPanel() {
   const runs = useQuery({ queryKey: ['runs'], queryFn: listRuns })
@@ -44,6 +45,13 @@ export function RunsPanel() {
                 )}
               </span>
             </label>
+            <div className="ml-6">
+              {r.scores ? (
+                <ScoreBadges scores={r.scores} />
+              ) : (
+                r.status === 'answered' && <ScoreRunButton runId={r.id} />
+              )}
+            </div>
           </li>
         ))}
       </ul>

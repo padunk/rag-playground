@@ -161,3 +161,28 @@ export const listRuns = (): Promise<RunSummary[]> => runOrThrow(getJson<RunSumma
 
 export const getRun = (id: string): Promise<Run> =>
   runOrThrow(getJson<Run>(`/api/runs/${encodeURIComponent(id)}`))
+
+export interface ScoreParams {
+  provider: 'openai_compatible' | 'anthropic'
+  model: string
+  api_key: string
+  base_url: string | null
+}
+
+/** Explicit, opt-in: costs several LLM calls on the user's key. */
+export const scoreRun = async (id: string, params: ScoreParams): Promise<Run> => {
+  const res = await fetch(`${API_BASE}/api/runs/${encodeURIComponent(id)}/score`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as {
+      message?: string
+      detail?: { msg?: string }[] | string
+    } | null
+    const detail = Array.isArray(err?.detail) ? err.detail[0]?.msg : err?.detail
+    throw new ApiError(err?.message ?? detail ?? `Scoring failed (HTTP ${res.status})`)
+  }
+  return (await res.json()) as Run
+}

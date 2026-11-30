@@ -1,10 +1,12 @@
 """Runs (D12): immutable, comparable records of one query. Stored per session as one JSON file each.
 
 A Run is created once and never modified: files are opened with exclusive-create and there is no
-update or delete path. `scores` is reserved for ticket 09 (eval) and is always null for now.
+update or delete path. Eval scores (ticket 09) live in a sidecar `<id>.scores.json`, also exclusive-create, merged into `Run.scores`
+on read, so the Run file itself stays byte-identical.
 """
 
 import json
+import os
 import re
 import threading
 import time
@@ -83,7 +85,7 @@ class Run(Frozen):
     answer: str | None = None
     status: Literal["retrieved", "answered", "failed"]
     error: RunError | None = None
-    scores: dict[str, float] | None = None  # filled by ticket 09
+    scores: dict[str, float] | None = None  # merged from the sidecar on read
 
 
 class RunSummary(Frozen):
@@ -94,6 +96,7 @@ class RunSummary(Frozen):
     answer_preview: str | None = None
     hit_count: int
     model: str | None = None
+    scores: dict[str, float] | None = None
 
 
 def summarize(run: Run) -> RunSummary:
@@ -106,6 +109,7 @@ def summarize(run: Run) -> RunSummary:
         answer_preview=preview,
         hit_count=len(run.trace.hits),
         model=run.config.llm.model if run.config.llm else None,
+        scores=run.scores,
     )
 
 
@@ -165,14 +169,42 @@ class RunStore:
         ids = self._ids()
         for old in ids[: max(0, len(ids) - MAX_RUNS)]:
             (self.runs_dir / f"{old}.json").unlink(missing_ok=True)
+            (self.runs_dir / f"{old}.scores.json").unlink(missing_ok=True)
 
     def get(self, run_id: str) -> Run | None:
         if not _ID_RE.match(run_id):
             return None
         try:
-            return Run.model_validate_json((self.runs_dir / f"{run_id}.json").read_text(encoding="utf-8"))
+            run = Run.model_validate_json((self.runs_dir / f"{run_id}.json").read_text(encoding="utf-8"))
         except (FileNotFoundError, ValueError):
             return None
+        scores = self._read_scores(run_id)
+        return run.model_copy(update={"scores": scores}) if scores else run
+
+    def _read_scores(self, run_id: str) -> dict[str, float] | None:
+        try:
+            raw = json.loads((self.runs_dir / f"{run_id}.scores.json").read_text(encoding="utf-8"))
+            return {str(k): float(v) for k, v in raw.items()}
+        except (FileNotFoundError, ValueError, AttributeError, TypeError):
+            return None
+
+    def add_scores(self, run_id: str, scores: dict[str, float]) -> Run | None:
+        """Attach scores once. Returns None if the run is gone; raises FileExistsError if already scored."""
+        if not _ID_RE.match(run_id):
+            return None
+        with _lock:
+            if not (self.runs_dir / f"{run_id}.json").exists():
+                return None
+            # Write a temp file then hard-link it into place: link() fails with FileExistsError if the
+            # sidecar exists (exclusive create), and readers never see a partial file.
+            final = self.runs_dir / f"{run_id}.scores.json"
+            tmp = self.runs_dir / f"{run_id}.scores.tmp"
+            tmp.write_text(json.dumps(scores), encoding="utf-8")
+            try:
+                os.link(tmp, final)
+            finally:
+                tmp.unlink(missing_ok=True)
+        return self.get(run_id)
 
     def list(self) -> list[RunSummary]:
         out = []
