@@ -75,6 +75,23 @@ background sweep (on startup, then every `SESSION_SWEEP_MINUTES`, default 15) de
 `SESSION_TTL_HOURS` (default 24): their uploaded files, runs and Chroma collection. Other sessions are untouched.
 Orphans (a collection with no session directory) are removed too. Set `SESSION_SWEEP_MINUTES=0` to disable the sweep.
 
+## End-to-end test (Playwright + fake LLM)
+
+One full-stack journey (upload PDF, chunk preview, embed, ask, score, compare) runs in a real browser against
+the real Compose stack. Embeddings and Chroma are real; only the LLM is replaced by `e2e/fake-llm`, a tiny
+deterministic OpenAI-compatible server.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build -d --wait backend web fake-llm
+cd e2e && bun install && bunx playwright install chromium && bunx playwright test
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
+```
+
+The first run downloads the embedding model into the backend container, so it needs network and takes a minute.
+`docker-compose.e2e.yml` sets `ALLOW_PRIVATE_LLM_HOSTS=1` so the backend may call the fake LLM on the private
+network. CI (`.github/workflows/e2e.yml`) does the same on every push and PR. Add edge cases (caps, bad key,
+empty retrieval) as extra specs under `e2e/tests/`.
+
 ## Tests
 
 ```

@@ -1,0 +1,32 @@
+# CI / e2e stack: the real backend + web, plus a deterministic fake OpenAI-compatible LLM (D22).
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build -d --wait backend web fake-llm
+# (naming the files explicitly keeps the local-dev override out; phoenix is simply not started.)
+# Healthchecks are defined here so `--wait` really blocks until the API answers through Caddy,
+# instead of returning as soon as the containers are merely "running".
+services:
+  fake-llm:
+    build: ./e2e/fake-llm
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  backend:
+    environment:
+      # The fake LLM lives on the private compose network, so the SSRF guard must allow it here.
+      ALLOW_PRIVATE_LLM_HOSTS: "1"
+      PHOENIX_COLLECTOR_ENDPOINT: ""
+    depends_on:
+      fake-llm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+  web:
+    depends_on:
+      backend:
+        condition: service_healthy
