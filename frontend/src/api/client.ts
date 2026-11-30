@@ -9,6 +9,12 @@ export type HealthResponse =
 export type FileRecord =
   paths['/api/files']['get']['responses']['200']['content']['application/json'][number]
 
+export type ChunkParams =
+  paths['/api/files/{file_id}/chunks/preview']['post']['requestBody']['content']['application/json']
+
+export type ChunkPreview =
+  paths['/api/files/{file_id}/chunks/preview']['post']['responses']['200']['content']['application/json']
+
 export class ApiError extends Error {
   readonly _tag = 'ApiError'
 }
@@ -57,6 +63,30 @@ const sendFile = (file: File): Effect.Effect<FileRecord, UploadRejected | ApiErr
         : new ApiError(e instanceof Error ? e.message : String(e)),
   })
 
+const postChunkPreview = (
+  fileId: string,
+  params: ChunkParams,
+): Effect.Effect<ChunkPreview, ApiError> =>
+  Effect.tryPromise({
+    try: async () => {
+      const res = await fetch(`${API_BASE}/api/files/${encodeURIComponent(fileId)}/chunks/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      })
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as {
+          message?: string
+          detail?: { msg?: string }[] | string
+        } | null
+        const detail = Array.isArray(err?.detail) ? err.detail[0]?.msg : err?.detail
+        throw new Error(err?.message ?? detail ?? `HTTP ${res.status}`)
+      }
+      return (await res.json()) as ChunkPreview
+    },
+    catch: (e) => new ApiError(e instanceof Error ? e.message : String(e)),
+  })
+
 const runOrThrow = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
   Effect.runPromise(Effect.either(effect)).then((result) => {
     if (Either.isLeft(result)) throw result.left
@@ -71,3 +101,6 @@ export const listFiles = (): Promise<FileRecord[]> =>
 
 export const uploadFile = (file: File): Promise<FileRecord> =>
   runOrThrow(sendFile(file))
+
+export const previewChunks = (fileId: string, params: ChunkParams): Promise<ChunkPreview> =>
+  runOrThrow(postChunkPreview(fileId, params))

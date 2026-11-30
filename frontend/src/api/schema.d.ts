@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/files/{file_id}/chunks/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Chunks */
+        post: operations["preview_chunks_api_files__file_id__chunks_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -47,6 +64,54 @@ export interface components {
         Body_upload_file_api_files_post: {
             /** File */
             file: string;
+        };
+        /** ChunkOut */
+        ChunkOut: {
+            /** Index */
+            index: number;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Size */
+            size: number;
+        };
+        /** ChunkParams */
+        ChunkParams: {
+            /**
+             * Splitter
+             * @default recursive_character
+             */
+            splitter: string;
+            /**
+             * Chunk Size
+             * @default 1000
+             */
+            chunk_size: number;
+            /**
+             * Overlap
+             * @default 200
+             */
+            overlap: number;
+            /** Separators */
+            separators?: string[];
+        };
+        /** ChunkPreview */
+        ChunkPreview: {
+            /** File Id */
+            file_id: string;
+            /** Text */
+            text: string;
+            /** Chunk Count */
+            chunk_count: number;
+            /** Min Size */
+            min_size: number;
+            /** Max Size */
+            max_size: number;
+            /** Avg Size */
+            avg_size: number;
+            /** Chunks */
+            chunks: components["schemas"]["ChunkOut"][];
         };
         /** FileOut */
         FileOut: {
@@ -135,6 +200,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_chunks_api_files__file_id__chunks_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChunkParams"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkPreview"];
                 };
             };
             /** @description Validation Error */

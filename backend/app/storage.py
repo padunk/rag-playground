@@ -45,6 +45,13 @@ class SessionStore:
         with _lock:
             return [FileRecord(**row) for row in self._read()]
 
+    def read_text(self, file_id: str) -> str | None:
+        with _lock:
+            known = any(row["id"] == file_id for row in self._read())
+        if not known:
+            return None
+        return (self.files_dir / f"{file_id}.txt").read_text(encoding="utf-8")
+
     def check_slot(self, name: str) -> None:
         with _lock:
             rows = self._read()
