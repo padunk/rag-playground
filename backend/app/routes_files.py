@@ -203,17 +203,25 @@ async def build_index(
         overlap=params.overlap,
         separators=params.separators,
     )
-    count = await run_in_threadpool(idx.rebuild, docs, splitter, embedder)
-    runs.save_index_config(
-        IndexConfig(
-            chunking=ChunkingConfig(
-                splitter=params.splitter,
-                chunk_size=params.chunk_size,
-                overlap=params.overlap,
-                separators=params.separators,
-            ),
-            embedder=embedder.name,
-        )
+    config = IndexConfig(
+        chunking=ChunkingConfig(
+            splitter=params.splitter,
+            chunk_size=params.chunk_size,
+            overlap=params.overlap,
+            separators=params.separators,
+        ),
+        embedder=embedder.name,
+    )
+    # The config is written under the swap's lock (and restored if the swap fails), so the index and its
+    # recorded config change together.
+    previous = await run_in_threadpool(runs.load_index_config)
+    count = await run_in_threadpool(
+        idx.rebuild,
+        docs,
+        splitter,
+        embedder,
+        lambda: runs.save_index_config(config),
+        (lambda: runs.save_index_config(previous)) if previous is not None else None,
     )
     return IndexOut(vector_count=count, file_count=len(docs), model=embedder.name)
 

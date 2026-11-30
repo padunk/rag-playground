@@ -1,6 +1,7 @@
 import contextlib
 import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import chromadb
@@ -116,8 +117,14 @@ class SessionIndex:
         docs: list[tuple[str, str, str]],  # (file_id, file_name, text)
         splitter: Splitter,
         embedder: Embedder,
+        commit: Callable[[], None] | None = None,
+        rollback: Callable[[], None] | None = None,
     ) -> int:
         """Replace the session's vectors with freshly embedded chunks; returns the vector count.
+
+        `commit` runs under the store lock just before the swap and `rollback` undoes it if the swap
+        then fails, so state describing the index (e.g. its config) changes together with it. If
+        `commit` itself raises, nothing has been swapped and the old index stays live.
 
         Everything fallible (embedding, writing) happens against a temporary collection; the live
         collection is only touched by the final swap, so a failure leaves the old index intact.
@@ -144,7 +151,15 @@ class SessionIndex:
                 s = slice(i, i + BATCH)
                 temp.add(ids=ids[s], documents=texts[s], embeddings=vectors[s], metadatas=metas[s])
             with self._store.lock:
-                self._swap_in(temp)
+                if commit is not None:
+                    commit()
+                try:
+                    self._swap_in(temp)
+                except BaseException:
+                    if rollback is not None:
+                        with contextlib.suppress(Exception):
+                            rollback()
+                    raise
             return temp.count()
         except BaseException:
             # Best effort: never let a cleanup failure mask the original error.

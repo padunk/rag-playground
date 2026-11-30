@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Callable
@@ -29,7 +30,7 @@ from app.llm import (
 from app.retrieval import retrieve
 from app.routes_files import RetrieveParams, index_for, record_run, runs_for
 from app.tracing import fail, set_attrs, start_root, tracer
-from app.runs import LlmConfig, RunError, RunStore
+from app.runs import LlmConfig, Run, RunError, RunStore
 
 logger = logging.getLogger(__name__)
 
@@ -101,10 +102,9 @@ async def ask(
         root, root_ctx = start_root(
             "rag.query",
             **{
+                "openinference.span.kind": "CHAIN",
                 "rag.k": params.k,
                 "rag.multi_query": params.multi_query,
-                "llm.provider": params.provider,
-                "llm.model": params.model,
                 "input.value": params.query,
             },
         )
@@ -126,65 +126,100 @@ async def ask(
             fail(root, "retrieval_failed")
             yield _sse("error", {"code": "retrieval_failed", "message": "Retrieval failed unexpectedly."})
             return
-        yield _sse("trace", {**asdict(trace), "hits": [asdict(h) for h in trace.hits]})
 
         answer: list[str] = []
         error: RunError | None = None
-        if not trace.hits:
-            error = RunError(
-                code="no_context",
-                message="Nothing was retrieved, so there is nothing to answer from. Index some documents first.",
-            )
-            yield _sse("error", error.model_dump())
-        else:
-            # Phase 2: generation.
-            gen = tracer().start_span(
-                "generation",
-                context=root_ctx,
-                attributes={"llm.provider": params.provider, "llm.model": params.model},
-            )
-            try:
-                t0 = time.perf_counter()
-                first = True
-                async for text in provider.stream(SYSTEM_PROMPT, build_context_prompt(params.query, trace.hits)):
-                    if first:
-                        first = False
-                        set_attrs(gen, **{"rag.first_token_ms": round((time.perf_counter() - t0) * 1000, 2)})
-                    answer.append(text)
-                    yield _sse("token", {"text": text})
-                set_attrs(gen, **{"rag.answer_chars": sum(map(len, answer))})
-                yield _sse("done", {})
-            except LLMError as e:
-                error = RunError(code=e.code, message=redact(e.message, secret))
-                fail(gen, e.code)  # code only: never record exception text (may carry request details)
-                yield _sse("error", error.model_dump())
-            except Exception:
-                # Deliberately generic: unexpected exception text could carry request details.
-                error = RunError(code="internal", message="Generation failed unexpectedly.")
-                fail(gen, "internal")
-                yield _sse("error", error.model_dump())
-            finally:
-                gen.end()  # also runs if the client disconnects mid-stream
+        gen = None
+        saved: list[Run] = []  # filled from the worker thread, so a cancelled await can't hide a finished save
 
-        if error:
-            fail(root, error.code)
+        def save(**kw) -> Run:
+            run = record_run(runs, params, trace, llm=llm_cfg, **kw)
+            saved.append(run)
+            return run
 
-        # Freeze the run (never includes the key: LlmConfig has no key field).
         try:
-            run = await run_in_threadpool(
-                record_run,
-                runs,
-                params,
-                trace,
-                answer="".join(answer) if answer else None,
-                status="failed" if error else "answered",
-                error=error,
-                llm=llm_cfg,
-            )
-            yield _sse("run", {"run_id": run.id})
-        except Exception:
-            # A bookkeeping failure must not turn a finished answer into an error, but it must be visible.
-            logger.exception("Failed to record run")
+            yield _sse("trace", {**asdict(trace), "hits": [asdict(h) for h in trace.hits]})
+            if not trace.hits:
+                error = RunError(
+                    code="no_context",
+                    message="Nothing was retrieved, so there is nothing to answer from. Index some documents first.",
+                )
+                yield _sse("error", error.model_dump())
+            else:
+                # Phase 2: generation.
+                gen = tracer().start_span(
+                    "generation",
+                    context=root_ctx,
+                    attributes={
+                        "openinference.span.kind": "LLM",
+                        "llm.provider": params.provider,
+                        "llm.model_name": params.model,
+                    },
+                )
+                try:
+                    t0 = time.perf_counter()
+                    first = True
+                    # aclosing: on client disconnect, release the provider's HTTP stream now instead of at GC.
+                    async with aclosing(
+                        provider.stream(SYSTEM_PROMPT, build_context_prompt(params.query, trace.hits))
+                    ) as stream:
+                        async for text in stream:
+                            if first:
+                                first = False
+                                set_attrs(gen, **{"rag.first_token_ms": round((time.perf_counter() - t0) * 1000, 2)})
+                            answer.append(text)
+                            yield _sse("token", {"text": text})
+                    set_attrs(gen, **{"rag.answer_chars": sum(map(len, answer))})
+                    yield _sse("done", {})
+                except LLMError as e:
+                    error = RunError(code=e.code, message=redact(e.message, secret))
+                    fail(gen, e.code)  # code only: never record exception text (may carry request details)
+                    yield _sse("error", error.model_dump())
+                except (asyncio.CancelledError, GeneratorExit):
+                    fail(gen, "client_disconnected")
+                    raise
+                except Exception:
+                    # Deliberately generic: unexpected exception text could carry request details.
+                    error = RunError(code="internal", message="Generation failed unexpectedly.")
+                    fail(gen, "internal")
+                    yield _sse("error", error.model_dump())
+                finally:
+                    gen.end()  # also runs if the client disconnects mid-stream
+
+            if error:
+                fail(root, error.code)
+
+            # Freeze the run (never includes the key: LlmConfig has no key field).
+            try:
+                run = await run_in_threadpool(
+                    save,
+                    answer="".join(answer) if answer else None,
+                    status="failed" if error else "answered",
+                    error=error,
+                )
+                yield _sse("run", {"run_id": run.id})
+            except Exception:
+                # A bookkeeping failure must not turn a finished answer into an error, but it must be visible.
+                logger.exception("Failed to record run")
+        except (asyncio.CancelledError, GeneratorExit):
+            # The client went away mid-answer. Keep what was produced as a failed run so it still shows up
+            # in history and traces. Synchronous on purpose: awaiting inside a cancelled task would be cancelled too.
+            fail(root, "client_disconnected")
+            set_attrs(root, **{"rag.cancelled": True})
+            if not saved:
+                try:
+                    save(
+                        answer="".join(answer) if answer else None,
+                        status="failed",
+                        # Keep a real failure (LLM error, no_context) that was already decided before the disconnect.
+                        error=error
+                        or RunError(
+                            code="client_disconnected", message="The client disconnected before the answer finished."
+                        ),
+                    )
+                except Exception:
+                    logger.exception("Failed to record run after client disconnect")
+            raise
 
     streaming = StreamingResponse(
         events(),

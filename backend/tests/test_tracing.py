@@ -31,7 +31,10 @@ def test_query_emits_a_stage_by_stage_trace(indexed, spans):
     root = s["rag.query"]
     assert {s[n].context.trace_id for n in s} == {root.context.trace_id}
     assert all(s[n].parent.span_id == root.context.span_id for n in s if n != "rag.query")
-    assert root.attributes["rag.k"] == 2 and root.attributes["llm.model"] == "m"
+    assert root.attributes["rag.k"] == 2 and "llm.model_name" not in root.attributes
+    assert root.attributes["openinference.span.kind"] == "CHAIN"
+    assert s["generation"].attributes["llm.model_name"] == "m" and s["generation"].attributes["openinference.span.kind"] == "LLM"
+    assert s["retrieval"].attributes["openinference.span.kind"] == "RETRIEVER"
     assert s["query.translate"].attributes["rag.query_count"] == 3
     assert {"rag.embed_ms", "rag.search_ms", "rag.raw_hits"} <= set(s["retrieval"].attributes)
     assert s["generation"].attributes["rag.answer_chars"] == len("The Saturn V [1]")

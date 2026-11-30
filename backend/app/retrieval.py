@@ -42,7 +42,7 @@ def retrieve(
 ) -> Trace:
     if parent is None:
         # Standalone call (/api/retrieve): give the stages a common root instead of two orphan traces.
-        root, root_ctx = start_root("rag.retrieve", **{"rag.k": k, "rag.multi_query": multi_query, "input.value": query})
+        root, root_ctx = start_root("rag.retrieve", **{"openinference.span.kind": "CHAIN", "rag.k": k, "rag.multi_query": multi_query, "input.value": query})
         try:
             return retrieve(index, embedder, query, k=k, multi_query=multi_query, parent=root_ctx)
         except Exception:
@@ -51,10 +51,10 @@ def retrieve(
         finally:
             root.end()
     translator: QueryTranslator = RuleBasedMultiQuery() if multi_query else NoTranslation()
-    with stage("query.translate", parent, **{"rag.translator": translator.name, "rag.multi_query": multi_query}) as sp:
+    with stage("query.translate", parent, **{"openinference.span.kind": "CHAIN", "rag.translator": translator.name, "rag.multi_query": multi_query}) as sp:
         queries = translator.translate(query)
         set_attrs(sp, **{"rag.query_count": len(queries)})
-    with stage("retrieval", parent, **{"rag.k": k, "rag.query_count": len(queries)}) as sp:
+    with stage("retrieval", parent, **{"openinference.span.kind": "RETRIEVER", "rag.k": k}) as sp:
         t0 = time.perf_counter()
         vectors = embedder.embed(queries)
         t1 = time.perf_counter()

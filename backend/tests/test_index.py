@@ -199,3 +199,49 @@ def test_store_rebuilt_if_data_dir_wiped(data_dir):
     assert second is not first
     second.client.create_collection("still_works")  # a reused stale Chroma system would be read-only
     assert [c.name for c in second.client.list_collections()] == ["still_works"]
+
+
+def _bag3():
+    class Bag3:
+        name = "bag3"
+
+        def embed(self, texts):
+            return [[float(len(t)), 1.0, 0.5] for t in texts]
+
+    return Bag3()
+
+
+def test_commit_runs_under_the_store_lock_and_a_failing_commit_keeps_the_old_index(tmp_path):
+    from app.chunking import RecursiveCharacterSplitter
+    from app.index import SessionIndex, get_store
+
+    store = get_store(tmp_path)
+    idx = SessionIndex(store, "11111111-1111-1111-1111-111111111111")
+    sp = RecursiveCharacterSplitter(50, 0)
+    seen = {}
+
+    idx.rebuild([("f", "f.txt", "hello world")], sp, _bag3(), commit=lambda: seen.update(locked=store.lock.locked()))
+    assert seen == {"locked": True} and idx.count() == 1
+
+    def boom():
+        raise OSError("disk full")
+
+    import pytest
+
+    with pytest.raises(OSError):
+        idx.rebuild([("f", "f.txt", "a much longer text " * 20)], sp, _bag3(), commit=boom)
+    assert idx.count() == 1  # old index still live
+
+
+def test_rollback_runs_when_the_swap_fails(tmp_path, monkeypatch):
+    import pytest
+
+    from app.chunking import RecursiveCharacterSplitter
+    from app.index import SessionIndex, get_store
+
+    idx = SessionIndex(get_store(tmp_path), "22222222-2222-2222-2222-222222222222")
+    log = []
+    monkeypatch.setattr(SessionIndex, "_swap_in", lambda self, temp: (_ for _ in ()).throw(RuntimeError("swap")))
+    with pytest.raises(RuntimeError):
+        idx.rebuild([("f", "f.txt", "x y z")], RecursiveCharacterSplitter(50, 0), _bag3(), commit=lambda: log.append("c"), rollback=lambda: log.append("r"))
+    assert log == ["c", "r"]
