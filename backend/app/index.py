@@ -1,3 +1,4 @@
+import contextlib
 import threading
 import uuid
 from pathlib import Path
@@ -9,27 +10,51 @@ from app.chunking import Splitter
 from app.embeddings import Embedder
 
 BATCH = 64
+TEMP_PREFIX = "tmp_"
 
-# Serializes delete/create/add so concurrent rebuilds (double-click, two tabs) can't interleave.
-_write_lock = threading.Lock()
+
+class ChromaStore:
+    """Owns the single embedded Chroma client for a data root, so it is built once, not per request.
+
+    The lock serializes collection swaps and reads so a status poll can never observe the
+    window between deleting the old collection and renaming the new one into place.
+    """
+
+    def __init__(self, root: Path) -> None:
+        path = root / "chroma"
+        path.mkdir(parents=True, exist_ok=True)
+        self.client = chromadb.PersistentClient(path=str(path))
+        self.lock = threading.Lock()
+        # No rebuild is in flight yet in this process, so any temp collection is an orphan from a
+        # crashed or killed earlier run.
+        for col in self.client.list_collections():
+            if col.name.startswith(TEMP_PREFIX):
+                self.client.delete_collection(col.name)
+
+
+_stores: dict[Path, ChromaStore] = {}
+_stores_lock = threading.Lock()
+
+
+def get_store(root: Path) -> ChromaStore:
+    with _stores_lock:
+        store = _stores.get(root)
+        if store is None:
+            store = _stores[root] = ChromaStore(root)
+        return store
 
 
 class SessionIndex:
-    """One Chroma collection per session (D7), in an embedded persistent store under <root>/chroma."""
+    """One Chroma collection per session (D7)."""
 
-    def __init__(self, root: Path, sid: str) -> None:
-        self._root = root
+    def __init__(self, store: ChromaStore, sid: str) -> None:
+        self._store = store
         self.collection_name = f"s_{uuid.UUID(sid).hex}"
 
-    def _client(self) -> chromadb.ClientAPI:
-        path = self._root / "chroma"
-        path.mkdir(parents=True, exist_ok=True)
-        return chromadb.PersistentClient(path=str(path))
-
     def count(self) -> int:
-        with _write_lock:
+        with self._store.lock:
             try:
-                return self._client().get_collection(self.collection_name).count()
+                return self._store.client.get_collection(self.collection_name).count()
             except NotFoundError:
                 return 0
 
@@ -39,7 +64,11 @@ class SessionIndex:
         splitter: Splitter,
         embedder: Embedder,
     ) -> int:
-        """Replace the session's vectors with freshly embedded chunks; returns the vector count."""
+        """Replace the session's vectors with freshly embedded chunks; returns the vector count.
+
+        Everything fallible (embedding, writing) happens against a temporary collection; the live
+        collection is only touched by the final swap, so a failure leaves the old index intact.
+        """
         ids: list[str] = []
         texts: list[str] = []
         metas: list[dict] = []
@@ -50,19 +79,42 @@ class SessionIndex:
                 metas.append(
                     {"file_id": file_id, "file_name": name, "chunk_index": c.index, "start": c.start, "end": c.end}
                 )
-        # Embed first so a failure (e.g. model download) leaves the old index intact.
         vectors: list[list[float]] = []
         for i in range(0, len(texts), BATCH):
             vectors.extend(embedder.embed(texts[i : i + BATCH]))
 
-        with _write_lock:
-            client = self._client()
-            try:
-                client.delete_collection(self.collection_name)
-            except NotFoundError:
-                pass
-            col = client.create_collection(self.collection_name, metadata={"embedder": embedder.name})
+        client = self._store.client
+        temp_name = f"{TEMP_PREFIX}{uuid.uuid4().hex}"
+        temp = client.create_collection(temp_name, metadata={"embedder": embedder.name})
+        try:
             for i in range(0, len(ids), BATCH):
                 s = slice(i, i + BATCH)
-                col.add(ids=ids[s], documents=texts[s], embeddings=vectors[s], metadatas=metas[s])
-            return col.count()
+                temp.add(ids=ids[s], documents=texts[s], embeddings=vectors[s], metadatas=metas[s])
+            with self._store.lock:
+                self._swap_in(temp)
+            return temp.count()
+        except BaseException:
+            # Best effort: never let a cleanup failure mask the original error.
+            with contextlib.suppress(Exception):
+                client.delete_collection(temp_name)
+            raise
+
+    def _swap_in(self, temp) -> None:
+        """Rename `temp` over the live collection; the old one is kept aside until the rename succeeds."""
+        client = self._store.client
+        backup_name = f"{TEMP_PREFIX}old_{uuid.uuid4().hex}"
+        try:
+            old = client.get_collection(self.collection_name)
+        except NotFoundError:
+            old = None
+        if old is not None:
+            old.modify(name=backup_name)
+        try:
+            temp.modify(name=self.collection_name)
+        except BaseException:
+            if old is not None:
+                old.modify(name=self.collection_name)
+            raise
+        if old is not None:
+            with contextlib.suppress(Exception):
+                client.delete_collection(backup_name)

@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, UploadFile
@@ -6,10 +5,11 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
 from app.chunking import DEFAULT_SEPARATORS, SPLITTERS, build_splitter
+from app.config import data_root
 from app.errors import UploadError
 from app.embeddings import Embedder, get_embedder
 from app.extract import extract_text
-from app.index import SessionIndex
+from app.index import SessionIndex, get_store
 from app.session import session_id
 from app.storage import FileRecord, SessionStore
 from app.uploads import MAX_BYTES, check_size, check_type, display_name
@@ -67,10 +67,6 @@ class ChunkPreview(BaseModel):
     max_size: int
     avg_size: float
     chunks: list[ChunkOut]
-
-
-def data_root() -> Path:
-    return Path(os.environ.get("DATA_DIR", "./data")).resolve()
 
 
 def store_for(root: Path = Depends(data_root), sid: str = Depends(session_id)) -> SessionStore:
@@ -145,7 +141,7 @@ index_router = APIRouter(prefix="/api/index", tags=["index"])
 
 
 def index_for(root: Path = Depends(data_root), sid: str = Depends(session_id)) -> SessionIndex:
-    return SessionIndex(root, sid)
+    return SessionIndex(get_store(root), sid)
 
 
 @index_router.get("", response_model=IndexOut)

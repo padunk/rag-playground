@@ -1,7 +1,8 @@
-import os
 import threading
 from pathlib import Path
 from typing import Protocol
+
+from app.config import data_root
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 
@@ -45,6 +46,5 @@ def get_embedder() -> Embedder:
     """Process-wide embedder (model loaded once). Overridden in tests via dependency_overrides."""
     global _default
     if _default is None:
-        root = Path(os.environ.get("DATA_DIR", "./data")).resolve()
-        _default = FastEmbedEmbedder(cache_dir=root / "models")
+        _default = FastEmbedEmbedder(cache_dir=data_root() / "models")
     return _default

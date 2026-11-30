@@ -1,8 +1,11 @@
 import hashlib
+import os
+import uuid
 from pathlib import Path
 
 import chromadb
 import pytest
+from fastapi.testclient import TestClient
 
 from app.embeddings import FastEmbedEmbedder, get_embedder
 from app.main import app
@@ -33,8 +36,6 @@ def upload(client, name, text):
 
 
 def collection(data_dir: Path, sid: str):
-    import uuid
-
     c = chromadb.PersistentClient(path=str(data_dir / "chroma"))
     return c.get_collection(f"s_{uuid.UUID(sid).hex}")
 
@@ -69,8 +70,6 @@ def test_indexes_all_files(client):
 
 
 def test_sessions_are_isolated(client, data_dir):
-    from fastapi.testclient import TestClient
-
     upload(client, "a.txt", "mine")
     other = TestClient(app)
     upload(other, "b.txt", "theirs one.\n\ntheirs two.")
@@ -93,6 +92,10 @@ def test_invalid_knobs_422(client):
     assert client.post("/api/index", json={"chunk_size": 10, "overlap": 10}).status_code == 422
 
 
+@pytest.mark.skipif(
+    not os.environ.get("RUN_MODEL_TESTS"),
+    reason="downloads the embedding model; set RUN_MODEL_TESTS=1 to run",
+)
 def test_real_fastembed_local_model(tmp_path):
     emb = FastEmbedEmbedder(cache_dir=tmp_path / "models")
     vecs = emb.embed(["hello world", "goodbye"])
@@ -104,3 +107,43 @@ def test_too_many_chunks_across_files_422(client):
     upload(client, "b.txt", "y" * 15_000)
     r = client.post("/api/index", json={"chunk_size": 1, "overlap": 0})
     assert r.status_code == 422 and r.json()["code"] == "too_many_chunks"
+
+
+def test_failed_rebuild_keeps_old_index(client, data_dir):
+    upload(client, "a.txt", "keep one.\n\nkeep two.")
+    client.post("/api/index", json={"chunk_size": 10, "overlap": 0})
+    sid = client.cookies["sid"]
+    before = collection(data_dir, sid).count()
+
+    class Boom(FakeEmbedder):
+        def embed(self, texts):
+            raise RuntimeError("model download failed")
+
+    app.dependency_overrides[get_embedder] = lambda: Boom()
+    r = TestClient(app, raise_server_exceptions=False, cookies=client.cookies).post(
+        "/api/index", json={"chunk_size": 10, "overlap": 0}
+    )
+    assert r.status_code == 500
+    assert collection(data_dir, sid).count() == before
+
+
+def test_failed_write_cleans_temp_and_keeps_old(client, data_dir, monkeypatch):
+    from chromadb.api.models.Collection import Collection
+
+    upload(client, "a.txt", "keep one.\n\nkeep two.")
+    client.post("/api/index", json={"chunk_size": 10, "overlap": 0})
+    sid = client.cookies["sid"]
+    before = collection(data_dir, sid).count()
+
+    def boom(self, *a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(Collection, "add", boom)
+    r = TestClient(app, raise_server_exceptions=False, cookies=client.cookies).post(
+        "/api/index", json={"chunk_size": 1000, "overlap": 0}
+    )
+    assert r.status_code == 500
+    names = [c.name for c in chromadb.PersistentClient(path=str(data_dir / "chroma")).list_collections()]
+    assert names == [f"s_{uuid.UUID(sid).hex}"]
+    monkeypatch.undo()
+    assert collection(data_dir, sid).count() == before
