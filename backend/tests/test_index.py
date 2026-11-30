@@ -109,7 +109,7 @@ def test_too_many_chunks_across_files_422(client):
     assert r.status_code == 422 and r.json()["code"] == "too_many_chunks"
 
 
-def test_failed_rebuild_keeps_old_index(client, data_dir):
+def test_failed_embed_keeps_old_index(client, data_dir):
     upload(client, "a.txt", "keep one.\n\nkeep two.")
     client.post("/api/index", json={"chunk_size": 10, "overlap": 0})
     sid = client.cookies["sid"]
@@ -138,12 +138,64 @@ def test_failed_write_cleans_temp_and_keeps_old(client, data_dir, monkeypatch):
     def boom(self, *a, **k):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(Collection, "add", boom)
-    r = TestClient(app, raise_server_exceptions=False, cookies=client.cookies).post(
-        "/api/index", json={"chunk_size": 1000, "overlap": 0}
-    )
+    with monkeypatch.context() as m:
+        m.setattr(Collection, "add", boom)
+        r = TestClient(app, raise_server_exceptions=False, cookies=client.cookies).post(
+            "/api/index", json={"chunk_size": 1000, "overlap": 0}
+        )
     assert r.status_code == 500
-    names = [c.name for c in chromadb.PersistentClient(path=str(data_dir / "chroma")).list_collections()]
-    assert names == [f"s_{uuid.UUID(sid).hex}"]
-    monkeypatch.undo()
+    assert _collection_names(data_dir) == [f"s_{uuid.UUID(sid).hex}"]
     assert collection(data_dir, sid).count() == before
+
+
+def _collection_names(data_dir):
+    return [c.name for c in chromadb.PersistentClient(path=str(data_dir / "chroma")).list_collections()]
+
+
+def test_failed_rename_restores_old_index(client, data_dir, monkeypatch):
+    from chromadb.api.models.Collection import Collection
+
+    upload(client, "a.txt", "keep one.\n\nkeep two.")
+    client.post("/api/index", json={"chunk_size": 10, "overlap": 0})
+    sid = client.cookies["sid"]
+    live = f"s_{uuid.UUID(sid).hex}"
+    before = collection(data_dir, sid).count()
+    real_modify = Collection.modify
+
+    def flaky_modify(self, *a, **k):
+        # Fail only the final rename of the new temp collection into the live name.
+        if k.get("name") == live and self.name.startswith("tmp_") and not self.name.startswith("tmp_old_"):
+            raise RuntimeError("sqlite error")
+        return real_modify(self, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(Collection, "modify", flaky_modify)
+        r = TestClient(app, raise_server_exceptions=False, cookies=client.cookies).post(
+            "/api/index", json={"chunk_size": 1000, "overlap": 0}
+        )
+    assert r.status_code == 500
+    assert _collection_names(data_dir) == [live]
+    assert collection(data_dir, sid).count() == before
+
+
+def test_stale_temp_collections_purged_on_open(data_dir):
+    from app.index import get_store, reset_stores
+
+    chromadb.PersistentClient(path=str(data_dir / "chroma")).create_collection("tmp_orphan")
+    reset_stores()
+    get_store(data_dir.resolve())
+    assert _collection_names(data_dir) == []
+
+
+def test_store_rebuilt_if_data_dir_wiped(data_dir):
+    import shutil
+
+    from app.index import get_store
+
+    root = data_dir.resolve()
+    first = get_store(root)
+    shutil.rmtree(root)
+    second = get_store(root)
+    assert second is not first
+    second.client.create_collection("still_works")  # a reused stale Chroma system would be read-only
+    assert [c.name for c in second.client.list_collections()] == ["still_works"]

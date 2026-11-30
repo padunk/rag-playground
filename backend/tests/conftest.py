@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.index import reset_stores
 from app.main import app
 
 
@@ -15,3 +16,10 @@ def data_dir(tmp_path, monkeypatch):
 def client(data_dir):
     """A fresh anonymous session (cookie jar) per client."""
     return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_chroma_stores():
+    """Don't accumulate open Chroma clients (one per tmp data dir) across tests."""
+    yield
+    reset_stores()

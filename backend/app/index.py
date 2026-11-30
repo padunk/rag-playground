@@ -4,6 +4,7 @@ import uuid
 from pathlib import Path
 
 import chromadb
+from chromadb.api.client import SharedSystemClient
 from chromadb.errors import NotFoundError
 
 from app.chunking import Splitter
@@ -22,6 +23,7 @@ class ChromaStore:
 
     def __init__(self, root: Path) -> None:
         path = root / "chroma"
+        self.path = path
         path.mkdir(parents=True, exist_ok=True)
         self.client = chromadb.PersistentClient(path=str(path))
         self.lock = threading.Lock()
@@ -39,9 +41,21 @@ _stores_lock = threading.Lock()
 def get_store(root: Path) -> ChromaStore:
     with _stores_lock:
         store = _stores.get(root)
-        if store is None:
+        # Rebuild if the data dir was wiped under a running process (a stale client would fail forever).
+        if store is None or not store.path.exists():
+            if store is not None:
+                # Chroma caches its System per path; release it or the new client reuses the dead one.
+                with contextlib.suppress(Exception):
+                    store.client.close()
             store = _stores[root] = ChromaStore(root)
         return store
+
+
+def reset_stores() -> None:
+    """Drop cached clients and Chroma's own system cache (test isolation; closes sqlite handles)."""
+    with _stores_lock:
+        _stores.clear()
+    SharedSystemClient.clear_system_cache()
 
 
 class SessionIndex:
